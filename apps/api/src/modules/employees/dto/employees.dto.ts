@@ -106,8 +106,4 @@ export class UpsertTargetDto {
   @IsInt()
   @Min(0)
   bookingsTarget!: number;
-
-  @IsNumber()
-  @Min(0)
-  revenueTarget!: number;
 }

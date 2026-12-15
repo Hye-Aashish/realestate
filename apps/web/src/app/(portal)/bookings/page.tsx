@@ -3,9 +3,8 @@
 import React, { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Plus, Receipt, X, CheckCircle2, Ban, IndianRupee } from 'lucide-react';
+import { Plus, Receipt, X, CheckCircle2, Ban } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR } from '@realestate/shared';
 
 function BookingsContent() {
   const searchParams = useSearchParams();
@@ -30,27 +29,12 @@ function BookingsContent() {
     customerId: '',
     projectId: initialProjectId,
     unitId: initialUnitId,
-    totalDealAmount: 0,
-    bookingAmount: 300000,
-    paymentMode: 'NEFT',
-    referenceNo: '',
     notes: '',
   });
 
-  // Record Payment Modal
-  const [payTarget, setPayTarget] = useState<any>(null);
-  const [payForm, setPayForm] = useState({
-    milestone: 'Slab Installment',
-    amount: 500000,
-    paymentMode: 'NEFT',
-    referenceNo: '',
-    remarks: '',
-  });
-
-  // Cancel / Refund Modal
+  // Cancel Modal
   const [cancelTarget, setCancelTarget] = useState<any>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [deduction, setDeduction] = useState(50000);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -95,14 +79,10 @@ function BookingsContent() {
         if (units.length > 0) {
           setBookForm((f) => {
             const matched = units.find((u) => u.id === f.unitId) || units[0];
-            return {
-              ...f,
-              unitId: matched.id,
-              totalDealAmount: Math.round(matched.totalPrice),
-            };
+            return { ...f, unitId: matched.id };
           });
         } else {
-          setBookForm((f) => ({ ...f, unitId: '', totalDealAmount: 0 }));
+          setBookForm((f) => ({ ...f, unitId: '' }));
         }
       })
       .catch(() => setAvailableUnits([]));
@@ -133,33 +113,13 @@ function BookingsContent() {
         body: JSON.stringify({
           ...bookForm,
           leadId: bookForm.leadId || undefined,
-          totalDealAmount: Number(bookForm.totalDealAmount),
-          bookingAmount: Number(bookForm.bookingAmount),
         }),
       });
       setShowCreate(false);
+      setBookForm((f) => ({ ...f, notes: '' }));
       loadData();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not create booking');
-    }
-  };
-
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!payTarget) return;
-    setErrorMsg('');
-    try {
-      await apiFetch(`/bookings/${payTarget.id}/payments`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...payForm,
-          amount: Number(payForm.amount),
-        }),
-      });
-      setPayTarget(null);
-      loadData();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not record payment');
     }
   };
 
@@ -185,7 +145,6 @@ function BookingsContent() {
         method: 'POST',
         body: JSON.stringify({
           cancellationReason: cancelReason,
-          deductionAmount: Number(deduction),
         }),
       });
       setCancelTarget(null);
@@ -193,19 +152,6 @@ function BookingsContent() {
       loadData();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not cancel booking');
-    }
-  };
-
-  const handleProcessRefund = async (refundId: string) => {
-    setErrorMsg('');
-    try {
-      await apiFetch(`/bookings/refunds/${refundId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ referenceNo: `REF-${Date.now().toString().slice(-6)}` }),
-      });
-      loadData();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not process refund');
     }
   };
 
@@ -219,11 +165,12 @@ function BookingsContent() {
           </button>
         </div>
       )}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#1D1E22]">Bookings, Payments & Refunds</h1>
+          <h1 className="text-2xl font-semibold text-[#1D1E22]">Bookings & Allotments</h1>
           <p className="text-sm text-[#6E6F73] mt-0.5">
-            Allocate flats to buyers, collect milestone payments, verify KYC/agreements, or process cancellations.
+            Allocate flats to buyers, verify KYC & agreements, issue allotment letters, or manage cancellations.
           </p>
         </div>
 
@@ -264,12 +211,12 @@ function BookingsContent() {
         >
           <option value="">All Booking Statuses</option>
           <option value="CONFIRMED">Confirmed</option>
-          <option value="COMPLETED">Completed (Full Paid)</option>
+          <option value="COMPLETED">Completed (Handover Done)</option>
           <option value="CANCELLED">Cancelled</option>
         </select>
       </div>
 
-      {/* Bookings Cards (Easy to Read on Desktop & Mobile) */}
+      {/* Bookings Cards */}
       {loading ? (
         <div className="py-12 text-center text-sm text-[#6E6F73]">Loading bookings...</div>
       ) : bookings.length === 0 ? (
@@ -278,182 +225,133 @@ function BookingsContent() {
         </div>
       ) : (
         <div className="space-y-4">
-          {bookings.map((bk) => {
-            const balance = Math.max(0, bk.totalDealAmount - bk.paidAmount);
-            const pct = bk.totalDealAmount > 0 ? Math.min(100, Math.round((bk.paidAmount / bk.totalDealAmount) * 100)) : 0;
-            return (
-              <div key={bk.id} className="card-surface rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFECE6] pb-3.5">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#A02B2D] text-white font-semibold">
-                        {bk.bookingCode}
-                      </span>
-                      <Link
-                        href={`/crm/customers/${bk.customer.id}`}
-                        className="text-lg font-semibold text-[#A02B2D] hover:underline"
-                      >
-                        {bk.customer.fullName}
-                      </Link>
-                      <span className="font-mono text-xs text-[#6E6F73]">{bk.customer.customerCode}</span>
-                    </div>
-                    <p className="text-sm text-[#6E6F73] mt-1">
-                      <Link href={`/projects/${bk.project.id}`} className="font-semibold text-[#1D1E22] hover:underline">
-                        {bk.project.name}
-                      </Link>{' '}
-                      • {bk.unit.tower?.name} • Unit{' '}
-                      <strong className="font-mono text-[#1D1E22]">{bk.unit.unitNumber}</strong> ({bk.unit.unitType})
-                    </p>
-                  </div>
-
+          {bookings.map((bk) => (
+            <div key={bk.id} className="card-surface rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFECE6] pb-3.5">
+                <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                        bk.status === 'COMPLETED'
-                          ? 'bg-[#EEF7F2] text-[#1E6B4B]'
-                          : bk.status === 'CANCELLED'
-                          ? 'bg-[#F1F0ED] text-[#5B5C60]'
-                          : 'bg-[#EEF4FA] text-[#25537B]'
-                      }`}
-                    >
-                      {bk.status}
+                    <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#A02B2D] text-white font-semibold">
+                      {bk.bookingCode}
                     </span>
-
-                    <select
-                      disabled={bk.status === 'CANCELLED'}
-                      value={bk.agreementStatus}
-                      onChange={(e) => handleUpdateChecklist(bk, { agreementStatus: e.target.value })}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#E6E2DA] bg-white text-xs font-semibold"
+                    <Link
+                      href={`/crm/customers/${bk.customer.id}`}
+                      className="text-lg font-semibold text-[#A02B2D] hover:underline"
                     >
-                      <option value="DRAFT">Agreement: Draft</option>
-                      <option value="SENT">Agreement: Sent</option>
-                      <option value="SIGNED">Agreement: Signed</option>
-                      <option value="REGISTERED">Agreement: Registered</option>
-                    </select>
+                      {bk.customer.fullName}
+                    </Link>
+                    <span className="font-mono text-xs text-[#6E6F73]">{bk.customer.customerCode}</span>
                   </div>
+                  <p className="text-sm text-[#6E6F73] mt-1">
+                    <Link href={`/projects/${bk.project.id}`} className="font-semibold text-[#1D1E22] hover:underline">
+                      {bk.project.name}
+                    </Link>{' '}
+                    • {bk.unit?.tower?.name} • Unit{' '}
+                    <strong className="font-mono text-[#1D1E22]">{bk.unit?.unitNumber}</strong> ({bk.unit?.unitType})
+                  </p>
                 </div>
 
-                {/* Money Progress */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm tabular-nums">
-                  <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
-                    <div className="text-xs text-[#6E6F73]">Total Deal Value</div>
-                    <div className="text-base font-bold mt-0.5">{formatCurrencyINR(bk.totalDealAmount)}</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#EEF7F2] border border-[#BBDCCB]">
-                    <div className="text-xs text-[#1E6B4B]">Total Paid ({pct}%)</div>
-                    <div className="text-base font-bold text-[#1E6B4B] mt-0.5">{formatCurrencyINR(bk.paidAmount)}</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#FDF6EA] border border-[#E7C996]">
-                    <div className="text-xs text-[#9F5D14]">Balance Due</div>
-                    <div className="text-base font-bold text-[#9F5D14] mt-0.5">{formatCurrencyINR(balance)}</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
-                    <div className="text-xs text-[#6E6F73]">Token / Receipts</div>
-                    <div className="text-base font-bold mt-0.5">{bk.payments.length} Receipt(s)</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                      bk.status === 'COMPLETED'
+                        ? 'bg-[#EEF7F2] text-[#1E6B4B]'
+                        : bk.status === 'CANCELLED'
+                        ? 'bg-[#F1F0ED] text-[#5B5C60]'
+                        : 'bg-[#EEF4FA] text-[#25537B]'
+                    }`}
+                  >
+                    {bk.status}
+                  </span>
+
+                  <select
+                    disabled={bk.status === 'CANCELLED'}
+                    value={bk.agreementStatus}
+                    onChange={(e) => handleUpdateChecklist(bk, { agreementStatus: e.target.value })}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#E6E2DA] bg-white text-xs font-semibold"
+                  >
+                    <option value="DRAFT">Agreement: Draft</option>
+                    <option value="SENT">Agreement: Sent</option>
+                    <option value="SIGNED">Agreement: Signed</option>
+                    <option value="REGISTERED">Agreement: Registered</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Allocation & Timeline Info */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
+                  <div className="text-[#6E6F73]">Booking Date</div>
+                  <div className="font-semibold mt-0.5">
+                    {new Date(bk.bookingDate || bk.createdAt).toLocaleDateString('en-IN')}
                   </div>
                 </div>
+                <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
+                  <div className="text-[#6E6F73]">Allocated Floor</div>
+                  <div className="font-semibold mt-0.5">Floor {bk.unit?.floorNumber ?? '-'}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
+                  <div className="text-[#6E6F73]">Handled By</div>
+                  <div className="font-semibold mt-0.5">{bk.executive?.fullName || 'Team'}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
+                  <div className="text-[#6E6F73]">Phone</div>
+                  <div className="font-semibold mt-0.5">{bk.customer.primaryPhone}</div>
+                </div>
+              </div>
 
-                {/* Document Checklist + Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    {[
-                      { key: 'kycPanVerified', label: 'PAN Verified' },
-                      { key: 'kycAadhaarDone', label: 'Aadhaar KYC' },
-                      { key: 'allotmentIssued', label: 'Allotment Letter' },
-                    ].map((doc) => (
-                      <label key={doc.key} className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-                        <input
-                          type="checkbox"
-                          disabled={bk.status === 'CANCELLED'}
-                          checked={Boolean(bk[doc.key])}
-                          onChange={(e) => handleUpdateChecklist(bk, { [doc.key]: e.target.checked })}
-                          className="accent-[#1E6B4B] w-4 h-4"
-                        />
-                        <span>{doc.label}</span>
-                      </label>
-                    ))}
-                  </div>
+              {bk.notes && (
+                <div className="text-xs text-[#4B4B4D] bg-[#FAF9F6] p-3 rounded-xl border border-[#EFECE6]">
+                  {bk.notes}
+                </div>
+              )}
 
-                  {bk.status !== 'CANCELLED' && (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayTarget(bk);
-                          setPayForm({
-                            milestone: 'Installment',
-                            amount: Math.min(500000, balance || 100000),
-                            paymentMode: 'NEFT',
-                            referenceNo: '',
-                            remarks: '',
-                          });
-                        }}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg btn-primary text-xs font-semibold"
-                      >
-                        <IndianRupee className="w-3.5 h-3.5" /> Record Payment
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCancelTarget(bk);
-                          setCancelReason('');
-                        }}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E8C5C6] text-[#A02B2D] bg-[#FBF2F2] text-xs font-semibold"
-                      >
-                        <Ban className="w-3.5 h-3.5" /> Cancel Booking
-                      </button>
-                    </div>
-                  )}
+              {/* Document Checklist + Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  {[
+                    { key: 'kycPanVerified', label: 'PAN Verified' },
+                    { key: 'kycAadhaarDone', label: 'Aadhaar KYC' },
+                    { key: 'allotmentIssued', label: 'Allotment Letter' },
+                  ].map((doc) => (
+                    <label key={doc.key} className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                      <input
+                        type="checkbox"
+                        disabled={bk.status === 'CANCELLED'}
+                        checked={Boolean(bk[doc.key])}
+                        onChange={(e) => handleUpdateChecklist(bk, { [doc.key]: e.target.checked })}
+                        className="accent-[#1E6B4B] w-4 h-4"
+                      />
+                      <span>{doc.label}</span>
+                    </label>
+                  ))}
                 </div>
 
-                {/* Payment Receipts & Refunds History */}
-                {bk.payments.length > 0 && (
-                  <div className="pt-2 border-t border-[#EFECE6] space-y-1.5">
-                    <div className="text-[11px] font-semibold uppercase text-[#6E6F73]">Payment Receipts</div>
-                    <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2">
-                      {bk.payments.map((p: any) => (
-                        <div key={p.id} className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#E6E2DA] text-xs flex items-center justify-between">
-                          <div>
-                            <div className="font-semibold">{p.milestone}</div>
-                            <div className="font-mono text-[10px] text-[#6E6F73]">
-                              {p.receiptCode} • {p.paymentMode}
-                            </div>
-                          </div>
-                          <span className="font-bold text-[#1E6B4B] tabular-nums">
-                            {formatCurrencyINR(p.amount)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {bk.refunds?.length > 0 && (
-                  <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <strong className="text-[#A02B2D]">Cancellation Refund:</strong>{' '}
-                      {formatCurrencyINR(bk.refunds[0].refundAmount)} (Deduction:{' '}
-                      {formatCurrencyINR(bk.refunds[0].deductionAmount)}) — Reason:{' '}
-                      {bk.refunds[0].cancellationReason}
-                    </div>
-                    {bk.refunds[0].status === 'PENDING' ? (
+                {bk.status !== 'CANCELLED' && (
+                  <div className="flex flex-wrap gap-2">
+                    {bk.status !== 'COMPLETED' && (
                       <button
                         type="button"
-                        onClick={() => handleProcessRefund(bk.refunds[0].id)}
-                        className="px-3 py-1.5 rounded-lg btn-primary font-semibold"
+                        onClick={() => handleUpdateChecklist(bk, { status: 'COMPLETED' })}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB] text-[#1E6B4B] text-xs font-semibold"
                       >
-                        Mark Refund Processed
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Mark Handover Complete
                       </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 font-semibold text-[#1E6B4B]">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Refund Processed ({bk.refunds[0].referenceNo})
-                      </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelTarget(bk);
+                        setCancelReason('');
+                      }}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E8C5C6] text-[#A02B2D] bg-[#FBF2F2] text-xs font-semibold"
+                    >
+                      <Ban className="w-3.5 h-3.5" /> Cancel Booking
+                    </button>
                   </div>
                 )}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       )}
 
@@ -530,14 +428,7 @@ function BookingsContent() {
                   <select
                     required
                     value={bookForm.unitId}
-                    onChange={(e) => {
-                      const u = availableUnits.find((x) => x.id === e.target.value);
-                      setBookForm({
-                        ...bookForm,
-                        unitId: e.target.value,
-                        totalDealAmount: u ? Math.round(u.totalPrice) : bookForm.totalDealAmount,
-                      });
-                    }}
+                    onChange={(e) => setBookForm({ ...bookForm, unitId: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA] bg-white"
                   >
                     {availableUnits.length === 0 ? (
@@ -545,7 +436,7 @@ function BookingsContent() {
                     ) : (
                       availableUnits.map((u) => (
                         <option key={u.id} value={u.id}>
-                          {u.tower?.name} {u.unitNumber} ({u.unitType}) — {formatCurrencyINR(u.totalPrice)}
+                          {u.tower?.name} {u.unitNumber} ({u.unitType})
                         </option>
                       ))
                     )}
@@ -553,52 +444,15 @@ function BookingsContent() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Final Deal Amount (INR) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={bookForm.totalDealAmount}
-                    onChange={(e) => setBookForm({ ...bookForm, totalDealAmount: Number(e.target.value) })}
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Booking Token Paid (INR) *</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    value={bookForm.bookingAmount}
-                    onChange={(e) => setBookForm({ ...bookForm, bookingAmount: Number(e.target.value) })}
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Payment Mode</label>
-                  <select
-                    value={bookForm.paymentMode}
-                    onChange={(e) => setBookForm({ ...bookForm, paymentMode: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA] bg-white"
-                  >
-                    <option value="NEFT">NEFT / RTGS</option>
-                    <option value="CHEQUE">Cheque</option>
-                    <option value="UPI">UPI</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Cheque / UTR No.</label>
-                  <input
-                    value={bookForm.referenceNo}
-                    onChange={(e) => setBookForm({ ...bookForm, referenceNo: e.target.value })}
-                    placeholder="Optional reference..."
-                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA]"
-                  />
-                </div>
+              <div>
+                <label className="block font-semibold mb-1">Allocation / Agreement Notes</label>
+                <textarea
+                  rows={2}
+                  value={bookForm.notes}
+                  onChange={(e) => setBookForm({ ...bookForm, notes: e.target.value })}
+                  placeholder="Optional remarks, parking preference, loan bank..."
+                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -607,72 +461,6 @@ function BookingsContent() {
                 </button>
                 <button type="submit" disabled={!bookForm.unitId} className="px-4 py-2 rounded-lg btn-primary font-semibold disabled:opacity-50">
                   Confirm Booking
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Record Payment Modal */}
-      {payTarget && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-[#E6E2DA] shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#E6E2DA] pb-3">
-              <h3 className="text-base font-semibold">Record Payment — {payTarget.bookingCode}</h3>
-              <button type="button" onClick={() => setPayTarget(null)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleRecordPayment} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold mb-1">Payment Milestone *</label>
-                <input
-                  required
-                  value={payForm.milestone}
-                  onChange={(e) => setPayForm({ ...payForm, milestone: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Amount (INR) *</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    value={payForm.amount}
-                    onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Mode</label>
-                  <select
-                    value={payForm.paymentMode}
-                    onChange={(e) => setPayForm({ ...payForm, paymentMode: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
-                  >
-                    <option value="NEFT">NEFT / RTGS</option>
-                    <option value="CHEQUE">Cheque</option>
-                    <option value="UPI">UPI</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Reference / Cheque No.</label>
-                <input
-                  value={payForm.referenceNo}
-                  onChange={(e) => setPayForm({ ...payForm, referenceNo: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setPayTarget(null)} className="px-4 py-2 rounded-lg border border-[#E6E2DA] font-semibold">
-                  Cancel
-                </button>
-                <button type="submit" className="px-4 py-2 rounded-lg btn-primary font-semibold">
-                  Issue Receipt
                 </button>
               </div>
             </form>
@@ -698,24 +486,11 @@ function BookingsContent() {
                 <label className="block font-semibold mb-1">Cancellation Reason *</label>
                 <textarea
                   required
-                  rows={2}
+                  rows={3}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
                 />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Cancellation Deduction (INR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={deduction}
-                  onChange={(e) => setDeduction(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
-                />
-                <div className="text-[11px] text-[#1E6B4B] mt-1 font-semibold">
-                  Refundable Amount: {formatCurrencyINR(Math.max(0, cancelTarget.paidAmount - deduction))}
-                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setCancelTarget(null)} className="px-4 py-2 rounded-lg border border-[#E6E2DA] font-semibold">

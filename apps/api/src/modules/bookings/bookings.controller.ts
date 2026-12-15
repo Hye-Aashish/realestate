@@ -5,11 +5,10 @@ import { BookingsService } from './bookings.service';
 import {
   CancelBookingDto,
   CreateBookingDto,
-  RecordPaymentDto,
   UpdateBookingDto,
 } from './dto/bookings.dto';
 
-@ApiTags('Bookings, Payments & Refunds')
+@ApiTags('Bookings & Allotments')
 @ApiBearerAuth()
 @Controller('bookings')
 export class BookingsController {
@@ -38,15 +37,6 @@ export class BookingsController {
     return this.service.updateBooking(user, id, dto);
   }
 
-  @Post(':id/payments')
-  recordPayment(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto: RecordPaymentDto,
-  ) {
-    return this.service.recordPayment(user, id, dto);
-  }
-
   @Post(':id/cancel')
   cancel(
     @CurrentUser() user: AuthenticatedUser,
@@ -54,14 +44,5 @@ export class BookingsController {
     @Body() dto: CancelBookingDto,
   ) {
     return this.service.cancelBooking(user, id, dto);
-  }
-
-  @Patch('refunds/:refundId')
-  processRefund(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('refundId') refundId: string,
-    @Body() body: { referenceNo: string },
-  ) {
-    return this.service.processRefund(user, refundId, body.referenceNo || 'REF-PROCESSED');
   }
 }

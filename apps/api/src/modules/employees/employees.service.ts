@@ -11,8 +11,6 @@ import { LeaveStatus, PipelineStage, RoleCode } from '@realestate/shared';
 import {
   Attendance,
   AttendanceDocument,
-  Booking,
-  BookingDocument,
   InteractionLog,
   InteractionLogDocument,
   Lead,
@@ -55,7 +53,6 @@ export class EmployeesService {
     @InjectModel(Lead.name) private readonly leadModel: Model<LeadDocument>,
     @InjectModel(SiteVisit.name) private readonly siteVisitModel: Model<SiteVisitDocument>,
     @InjectModel(InteractionLog.name) private readonly interactionModel: Model<InteractionLogDocument>,
-    @InjectModel(Booking.name) private readonly bookingModel: Model<BookingDocument>,
   ) {}
 
   async listRoles() {
@@ -372,7 +369,6 @@ export class EmployeesService {
               leadsTarget: dto.leadsTarget,
               visitsTarget: dto.visitsTarget,
               bookingsTarget: dto.bookingsTarget,
-              revenueTarget: dto.revenueTarget,
             },
           },
           { new: true },
@@ -388,7 +384,6 @@ export class EmployeesService {
       leadsTarget: dto.leadsTarget,
       visitsTarget: dto.visitsTarget,
       bookingsTarget: dto.bookingsTarget,
-      revenueTarget: dto.revenueTarget,
     });
     return normalizeDoc(created);
   }
@@ -430,7 +425,7 @@ export class EmployeesService {
     const empObjId = toObjectId(employeeId);
     const currentMonth = new Date().toISOString().slice(0, 7);
 
-    const [totalLeads, completedVisits, wonLeads, interactions, target, bookings] =
+    const [totalLeads, completedVisits, wonLeads, interactions, target] =
       await Promise.all([
         this.leadModel.countDocuments({ assignedToId: empObjId }),
         this.siteVisitModel.countDocuments({ attendedById: empObjId, status: 'COMPLETED' }),
@@ -452,10 +447,6 @@ export class EmployeesService {
         }),
         this.interactionModel.countDocuments({ employeeId: empObjId }),
         this.targetModel.findOne({ userId: empObjId, month: currentMonth }).lean(),
-        this.bookingModel
-          .find({ executiveId: empObjId, status: { $ne: 'CANCELLED' } })
-          .select('totalDealAmount paidAmount')
-          .lean(),
       ]);
 
     return {
@@ -463,8 +454,6 @@ export class EmployeesService {
       totalLeads,
       completedVisits,
       conversions: wonLeads,
-      bookingsCount: bookings.length,
-      bookedRevenue: bookings.reduce((s, b) => s + b.totalDealAmount, 0),
       conversionRate: totalLeads > 0 ? Number(((wonLeads / totalLeads) * 100).toFixed(1)) : 0,
       interactions,
       target: normalizeDoc(target),

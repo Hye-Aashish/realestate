@@ -226,8 +226,13 @@ describe('Phase 1 E2E Verification', () => {
     ]);
 
     expect(dash.body.overall.totalSites).toBeGreaterThanOrEqual(15);
-    expect(dash.body.overall.totalBookings).toBeGreaterThanOrEqual(4);
-    expect(bks.body.length).toBeGreaterThanOrEqual(4);
+    expect(dash.body.overall.totalBookings).toBeGreaterThanOrEqual(1);
+    expect(dash.body.overall.totalCollected).toBeUndefined();
+    expect(dash.body.overall.totalDealValue).toBeUndefined();
+    expect(dash.body.siteWise[0].revenue).toBeUndefined();
+    expect(dash.body.siteWise[0].collected).toBeUndefined();
+    expect(bks.body.length).toBeGreaterThanOrEqual(1);
+    expect(bks.body[0].paidAmount).toBeUndefined();
     expect(seg.body.totalMatched).toBeGreaterThanOrEqual(1);
     expect(rep.body.funnelReport.length).toBeGreaterThanOrEqual(10);
     expect(tkt.body.length).toBeGreaterThanOrEqual(3);

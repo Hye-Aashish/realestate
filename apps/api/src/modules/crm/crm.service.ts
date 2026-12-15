@@ -21,8 +21,6 @@ import { stringify } from 'csv-stringify/sync';
 import {
   Booking,
   BookingDocument,
-  BookingPayment,
-  BookingPaymentDocument,
   Customer,
   CustomerDocument,
   FollowUp,
@@ -81,7 +79,6 @@ export class CrmService {
     @InjectModel(Unit.name) private readonly unitModel: Model<UnitDocument>,
     @InjectModel(Tower.name) private readonly towerModel: Model<TowerDocument>,
     @InjectModel(Booking.name) private readonly bookingModel: Model<BookingDocument>,
-    @InjectModel(BookingPayment.name) private readonly paymentModel: Model<BookingPaymentDocument>,
     @InjectModel(SupportTicket.name) private readonly ticketModel: Model<SupportTicketDocument>,
   ) {}
 
@@ -274,15 +271,9 @@ export class CrmService {
     ]);
 
     const leadIds = leads.map((l) => l._id);
-    const bookingIds = bookings.map((b) => b._id);
-    const [stageHistories, payments] = await Promise.all([
-      leadIds.length
-        ? this.stageHistoryModel.find({ leadId: { $in: leadIds } }).sort({ createdAt: -1 }).lean()
-        : Promise.resolve([] as any[]),
-      bookingIds.length
-        ? this.paymentModel.find({ bookingId: { $in: bookingIds } }).sort({ paidAt: -1 }).lean()
-        : Promise.resolve([] as any[]),
-    ]);
+    const stageHistories = leadIds.length
+      ? await this.stageHistoryModel.find({ leadId: { $in: leadIds } }).sort({ createdAt: -1 }).lean()
+      : ([] as any[]);
 
     const projMap = new Map(projects.map((p) => [strId(p._id), normalizeDoc(p)]));
     const userMap = new Map(users.map((u) => [strId(u._id), normalizeDoc(u)]));
@@ -332,12 +323,14 @@ export class CrmService {
       assignedTo: userMap.get(strId(f.assignedToId)) || null,
     }));
 
-    const hydratedBookings = bookings.map((b) => ({
-      ...normalizeDoc(b),
-      project: projMap.get(strId(b.projectId)) || null,
-      unit: unitMap.get(strId(b.unitId)) || null,
-      payments: normalizeDoc(payments.filter((p) => strId(p.bookingId) === strId(b._id))),
-    }));
+    const hydratedBookings = bookings.map((b) => {
+      const { totalDealAmount: _td, bookingAmount: _ba, paidAmount: _pa, ...rest } = normalizeDoc(b);
+      return {
+        ...rest,
+        project: projMap.get(strId(b.projectId)) || null,
+        unit: unitMap.get(strId(b.unitId)) || null,
+      };
+    });
 
     const hydratedTickets = tickets.map((t) => ({
       ...normalizeDoc(t),

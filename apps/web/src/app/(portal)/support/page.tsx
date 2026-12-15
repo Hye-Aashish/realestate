@@ -310,7 +310,7 @@ export default function SupportHelpdeskPage() {
                     className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
                   >
                     <option value="COMPLAINT">Complaint</option>
-                    <option value="PAYMENT_QUERY">Payment / Receipt</option>
+                    <option value="PAYMENT_QUERY">Booking / Allotment Query</option>
                     <option value="DOCUMENT">Agreement / Bank NOC</option>
                     <option value="CONSTRUCTION">Construction Issue</option>
                     <option value="SERVICE_REQUEST">General Request</option>

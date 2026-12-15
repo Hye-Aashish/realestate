@@ -37,7 +37,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/crm/leads', label: 'Customers & Leads', sub: 'History & 360° Profile', icon: Users, permission: null },
       { href: '/crm/pipeline', label: 'Sales Pipeline', sub: 'Drag & Drop Stages', icon: Kanban, permission: null },
-      { href: '/bookings', label: 'Bookings & Payments', sub: 'Flats, Receipts & Refunds', icon: Receipt, permission: null },
+      { href: '/bookings', label: 'Bookings & Allotments', sub: 'Flats, KYC & Agreements', icon: Receipt, permission: null },
       { href: '/segments', label: 'Customer Filter', sub: 'Search Buyers by Budget', icon: Filter, permission: null },
     ],
   },

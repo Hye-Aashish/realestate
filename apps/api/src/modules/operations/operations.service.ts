@@ -150,9 +150,11 @@ export class OperationsService {
     const userMap = new Map(allUsers.map((u) => [strId(u._id), u]));
 
     const activeBookings = bookings.filter((b) => b.status !== 'CANCELLED');
-    const totalDealValue = activeBookings.reduce((s, b) => s + b.totalDealAmount, 0);
-    const totalCollected = activeBookings.reduce((s, b) => s + b.paidAmount, 0);
-    const totalOutstanding = Math.max(0, totalDealValue - totalCollected);
+    const completedBookings = activeBookings.filter((b) => b.status === 'COMPLETED').length;
+    const allotmentIssuedCount = activeBookings.filter((b) => b.allotmentIssued).length;
+    const agreementRegisteredCount = activeBookings.filter(
+      (b) => b.agreementStatus === 'REGISTERED',
+    ).length;
 
     const activeLeads = leads.filter((l) => l.status === 'ACTIVE').length;
     const wonLeads = leads.filter((l) => l.status === 'WON').length;
@@ -212,11 +214,9 @@ export class OperationsService {
       completedVisits: visits.filter((v) => v.status === 'COMPLETED').length,
       repeatSiteVisits: repeatVisits,
       totalBookings: activeBookings.length,
-      totalDealValue,
-      totalCollected,
-      totalOutstanding,
-      collectionPercent:
-        totalDealValue > 0 ? Math.round((totalCollected / totalDealValue) * 100) : 0,
+      completedBookings,
+      allotmentIssuedCount,
+      agreementRegisteredCount,
       conversionRate:
         leads.length > 0 ? Number(((activeBookings.length / leads.length) * 100).toFixed(1)) : 0,
       pendingFollowUps,
@@ -262,8 +262,6 @@ export class OperationsService {
       const pVisits = visits.filter((v) => strId(v.projectId) === pid);
       const pBookings = activeBookings.filter((b) => strId(b.projectId) === pid);
       const pUnits = units.filter((u) => strId(u.projectId) === pid);
-      const revenue = pBookings.reduce((s, b) => s + b.totalDealAmount, 0);
-      const collected = pBookings.reduce((s, b) => s + b.paidAmount, 0);
 
       return {
         projectId: pid,
@@ -273,8 +271,6 @@ export class OperationsService {
         leads: pLeads.length,
         visits: pVisits.length,
         bookings: pBookings.length,
-        revenue,
-        collected,
         availableUnits: pUnits.filter((u) => u.status === UnitStatus.AVAILABLE).length,
         totalUnits: pUnits.length,
         conversionRate:
@@ -289,7 +285,6 @@ export class OperationsService {
       const eFollowUps = followUps.filter((f) => strId(f.assignedToId) === empId);
       const eVisits = visits.filter((v) => strId(v.attendedById) === empId);
       const eBookings = activeBookings.filter((b) => strId(b.executiveId) === empId);
-      const revenue = eBookings.reduce((s, b) => s + b.totalDealAmount, 0);
 
       return {
         employeeId: empId,
@@ -301,7 +296,6 @@ export class OperationsService {
         followUps: eFollowUps.length,
         siteVisits: eVisits.length,
         bookings: eBookings.length,
-        revenue,
         conversionRate:
           eLeads.length > 0 ? Number(((eBookings.length / eLeads.length) * 100).toFixed(1)) : 0,
       };
@@ -315,8 +309,8 @@ export class OperationsService {
         projectName: projMap.get(strId(b.projectId))?.name || 'Site',
         unitNumber: unitMap.get(strId(b.unitId))?.unitNumber || '',
         unitType: unitMap.get(strId(b.unitId))?.unitType || '',
-        totalDealAmount: b.totalDealAmount,
-        paidAmount: b.paidAmount,
+        agreementStatus: b.agreementStatus,
+        allotmentIssued: b.allotmentIssued,
         status: b.status,
       })),
       recentInteractions: interactions.slice(0, 6).map((i) => ({
@@ -486,15 +480,16 @@ export class OperationsService {
     }));
 
     const activeBookings = bookings.filter((b) => b.status !== 'CANCELLED');
-    const financialBookings = activeBookings.map((b) => ({
+    const bookingStatusReport = activeBookings.map((b) => ({
       bookingCode: b.bookingCode,
       customerName: custMap.get(strId(b.customerId)) || 'Buyer',
       projectName: projMap.get(strId(b.projectId)) || 'Site',
       unitNumber: unitMap.get(strId(b.unitId)) || '',
-      totalDealAmount: b.totalDealAmount,
-      paidAmount: b.paidAmount,
-      outstandingAmount: Math.max(0, b.totalDealAmount - b.paidAmount),
       agreementStatus: b.agreementStatus,
+      kycPanVerified: b.kycPanVerified,
+      kycAadhaarDone: b.kycAadhaarDone,
+      allotmentIssued: b.allotmentIssued,
+      status: b.status,
     }));
 
     const lostLeads = leads
@@ -517,14 +512,12 @@ export class OperationsService {
           const eVisits = visits.filter((v) => strId(v.attendedById) === emp.employeeId);
           const eBookings = activeBookings.filter((b) => strId(b.executiveId) === emp.employeeId);
           const eCalls = interactions.filter((i) => strId(i.employeeId) === emp.employeeId);
-          const revenue = eBookings.reduce((s, b) => s + b.totalDealAmount, 0);
           return {
             ...emp,
             leadsAssigned: eLeads.length,
             interactions: eCalls.length,
             siteVisits: eVisits.length,
             bookings: eBookings.length,
-            revenue,
             conversionRate:
               eLeads.length > 0 ? Number(((eBookings.length / eLeads.length) * 100).toFixed(1)) : 0,
           };
@@ -536,7 +529,7 @@ export class OperationsService {
       siteWiseReport,
       employeeReport,
       funnelReport: funnel,
-      paymentCollectionReport: financialBookings,
+      bookingStatusReport,
       lostLeadReport: lostLeads,
     };
   }

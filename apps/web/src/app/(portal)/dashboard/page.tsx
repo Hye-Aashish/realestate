@@ -6,9 +6,8 @@ import {
   Users,
   Building2,
   Receipt,
-  IndianRupee,
+  CheckCircle2,
   TrendingUp,
-  MapPin,
   Clock,
   Plus,
   FileBarChart2,
@@ -21,7 +20,6 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR } from '@realestate/shared';
 
 function DonutChart({
   segments,
@@ -134,7 +132,7 @@ export default function ManagementDashboardPage() {
             Admin Executive Dashboard
           </h1>
           <p className="text-sm text-[#6E6F73] mt-1">
-            Complete live view of {o.totalSites} sites, {o.totalUnits} flats, bookings, payments, construction, and staff.
+            Complete live view of {o.totalSites} sites, {o.totalUnits} flats, bookings, KYC, construction, and staff.
           </p>
         </div>
 
@@ -191,24 +189,26 @@ export default function ManagementDashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
             <div className="card-surface rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-[#6E6F73]">
-                <span>Revenue & Collections</span>
-                <IndianRupee className="w-4 h-4 text-[#A02B2D]" />
+                <span>Bookings & Allotments</span>
+                <CheckCircle2 className="w-4 h-4 text-[#A02B2D]" />
               </div>
               <div>
-                <div className="text-2xl font-bold text-[#1D1E22]">{formatCurrencyINR(o.totalDealValue)}</div>
+                <div className="text-2xl font-bold text-[#1D1E22]">{o.totalBookings} Active Bookings</div>
                 <div className="text-xs text-[#1E6B4B] font-semibold mt-0.5">
-                  Collected: {formatCurrencyINR(o.totalCollected)} ({o.collectionPercent}%)
+                  {o.allotmentIssuedCount} Allotments Issued • {o.agreementRegisteredCount} Registered
                 </div>
               </div>
               <div className="w-full h-2 rounded-full bg-[#EFECE6] overflow-hidden">
                 <div
                   className="h-full bg-[#1E6B4B] rounded-full"
-                  style={{ width: `${o.collectionPercent}%` }}
+                  style={{
+                    width: `${o.totalUnits ? Math.round((o.bookedOrSoldUnits / o.totalUnits) * 100) : 0}%`,
+                  }}
                 />
               </div>
               <div className="text-[11px] text-[#6E6F73] flex justify-between">
-                <span>{o.totalBookings} Active Bookings</span>
-                <span>Due: {formatCurrencyINR(o.totalOutstanding)}</span>
+                <span>Handover Done: {o.completedBookings}</span>
+                <span>Booked/Sold: {o.bookedOrSoldUnits} Units</span>
               </div>
             </div>
 
@@ -318,17 +318,18 @@ export default function ManagementDashboardPage() {
 
               <div className="card-surface rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold">Payment Collection Ratio</h2>
-                  <Link href="/bookings" className="text-xs font-semibold text-[#A02B2D] hover:underline">
-                    Bookings →
+                  <h2 className="text-base font-semibold">Lead Status & Conversion</h2>
+                  <Link href="/crm/leads" className="text-xs font-semibold text-[#A02B2D] hover:underline">
+                    All Leads →
                   </Link>
                 </div>
                 <DonutChart
-                  centerValue={`${o.collectionPercent}%`}
-                  centerLabel="Collected"
+                  centerValue={`${o.conversionRate}%`}
+                  centerLabel="Conversion"
                   segments={[
-                    { label: `Collected (${formatCurrencyINR(o.totalCollected)})`, value: o.totalCollected, color: '#1E6B4B' },
-                    { label: `Pending (${formatCurrencyINR(o.totalOutstanding)})`, value: o.totalOutstanding, color: '#E6E2DA' },
+                    { label: 'Active Pipeline', value: o.activeLeads, color: '#25537B' },
+                    { label: 'Won / Booked', value: o.wonLeads, color: '#1E6B4B' },
+                    { label: 'Lost', value: o.lostLeads, color: '#BDBFC1' },
                   ]}
                 />
               </div>
@@ -489,29 +490,28 @@ export default function ManagementDashboardPage() {
                 {data.recentActivity.recentBookings.length === 0 ? (
                   <p className="text-xs text-[#6E6F73]">No unit bookings yet.</p>
                 ) : (
-                  data.recentActivity.recentBookings.map((b: any) => {
-                    const pct = b.totalDealAmount > 0 ? Math.round((b.paidAmount / b.totalDealAmount) * 100) : 0;
-                    return (
-                      <Link
-                        key={b.id}
-                        href="/bookings"
-                        className="block p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-[#A02B2D] text-xs space-y-1.5 transition"
-                      >
-                        <div className="flex items-center justify-between font-semibold">
-                          <span>
-                            {b.customerName} — {b.projectName} ({b.unitNumber})
-                          </span>
-                          <span className="font-mono text-[#A02B2D]">{b.bookingCode}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-[#6E6F73] tabular-nums">
-                          <span>Deal: {formatCurrencyINR(b.totalDealAmount)}</span>
-                          <span className="text-[#1E6B4B] font-semibold">
-                            Paid: {formatCurrencyINR(b.paidAmount)} ({pct}%)
-                          </span>
-                        </div>
-                      </Link>
-                    );
-                  })
+                  data.recentActivity.recentBookings.map((b: any) => (
+                    <Link
+                      key={b.id}
+                      href="/bookings"
+                      className="block p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-[#A02B2D] text-xs space-y-1.5 transition"
+                    >
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>
+                          {b.customerName} — {b.projectName} ({b.unitNumber})
+                        </span>
+                        <span className="font-mono text-[#A02B2D]">{b.bookingCode}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#6E6F73]">
+                        <span>
+                          {b.unitType} • Agreement: <strong>{b.agreementStatus || 'DRAFT'}</strong>
+                        </span>
+                        <span className="text-[#1E6B4B] font-semibold">
+                          {b.allotmentIssued ? 'Allotment Issued' : b.status}
+                        </span>
+                      </div>
+                    </Link>
+                  ))
                 )}
               </div>
             </div>
@@ -664,8 +664,7 @@ export default function ManagementDashboardPage() {
                   <th className="py-3.5 px-4">Visits</th>
                   <th className="py-3.5 px-4">Bookings</th>
                   <th className="py-3.5 px-4">Available Units</th>
-                  <th className="py-3.5 px-4">Booked Revenue</th>
-                  <th className="py-3.5 px-4">Collected</th>
+                  <th className="py-3.5 px-4">Conversion</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFECE6] tabular-nums">
@@ -687,10 +686,7 @@ export default function ManagementDashboardPage() {
                     <td className="py-3.5 px-4">
                       {s.availableUnits} / {s.totalUnits}
                     </td>
-                    <td className="py-3.5 px-4 font-semibold">{formatCurrencyINR(s.revenue)}</td>
-                    <td className="py-3.5 px-4 text-[#1E6B4B] font-semibold">
-                      {formatCurrencyINR(s.collected)}
-                    </td>
+                    <td className="py-3.5 px-4 font-semibold text-[#A02B2D]">{s.conversionRate}%</td>
                   </tr>
                 ))}
               </tbody>
@@ -710,7 +706,6 @@ export default function ManagementDashboardPage() {
                   <th className="py-3.5 px-4">Calls / Notes</th>
                   <th className="py-3.5 px-4">Visits</th>
                   <th className="py-3.5 px-4">Bookings</th>
-                  <th className="py-3.5 px-4">Revenue</th>
                   <th className="py-3.5 px-4">Conversion</th>
                 </tr>
               </thead>
@@ -729,7 +724,6 @@ export default function ManagementDashboardPage() {
                     <td className="py-3.5 px-4">{e.interactions}</td>
                     <td className="py-3.5 px-4">{e.siteVisits}</td>
                     <td className="py-3.5 px-4 font-semibold text-[#1E6B4B]">{e.bookings}</td>
-                    <td className="py-3.5 px-4 font-semibold">{formatCurrencyINR(e.revenue)}</td>
                     <td className="py-3.5 px-4">
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FBF2F2] text-[#A02B2D] text-xs font-semibold">
                         <TrendingUp className="w-3 h-3" /> {e.conversionRate}%

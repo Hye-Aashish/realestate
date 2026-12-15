@@ -249,12 +249,12 @@ export default function Customer360Page() {
             )}
           </div>
 
-          {/* Bookings & Payments for Customer */}
+          {/* Bookings & Allotments for Customer */}
           <div className="card-surface rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-[#1E6B4B]" />
-                Unit Bookings & Payments ({data.bookings?.length || 0})
+                Unit Bookings & Allotments ({data.bookings?.length || 0})
               </h2>
               <Link href="/bookings" className="text-xs font-semibold text-[#A02B2D] hover:underline">
                 Open Bookings →
@@ -273,10 +273,10 @@ export default function Customer360Page() {
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[#EEF7F2] text-[#1E6B4B]">{b.status}</span>
                     </div>
-                    <div className="flex flex-wrap gap-4 text-[#6E6F73] tabular-nums">
-                      <span>Deal: {formatCurrencyINR(b.totalDealAmount)}</span>
-                      <span className="text-[#1E6B4B] font-semibold">Paid: {formatCurrencyINR(b.paidAmount)}</span>
+                    <div className="flex flex-wrap gap-4 text-[#6E6F73]">
                       <span>Agreement: {b.agreementStatus}</span>
+                      <span>PAN: {b.kycPanVerified ? 'Verified' : 'Pending'}</span>
+                      <span>Allotment: {b.allotmentIssued ? 'Issued' : 'Pending'}</span>
                     </div>
                   </div>
                 ))}

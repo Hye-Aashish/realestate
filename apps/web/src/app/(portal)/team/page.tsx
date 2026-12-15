@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, MapPin, BarChart3, X, Pencil } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { LeaveStatus, PermissionCode, RoleCode, ROLE_LABELS, formatCurrencyINR } from '@realestate/shared';
+import { LeaveStatus, PermissionCode, RoleCode, ROLE_LABELS } from '@realestate/shared';
 import { useAuth } from '@/lib/auth-context';
 
 export default function TeamPage() {
@@ -40,7 +40,6 @@ export default function TeamPage() {
     leadsTarget: 30,
     visitsTarget: 12,
     bookingsTarget: 3,
-    revenueTarget: 20000000,
   });
 
   const [leaveForm, setLeaveForm] = useState({
@@ -182,7 +181,6 @@ export default function TeamPage() {
           leadsTarget: Number(targetForm.leadsTarget),
           visitsTarget: Number(targetForm.visitsTarget),
           bookingsTarget: Number(targetForm.bookingsTarget),
-          revenueTarget: Number(targetForm.revenueTarget),
         }),
       });
       setShowTargetModal(false);
@@ -486,7 +484,7 @@ export default function TeamPage() {
                 <th className="py-3 px-4">Month</th>
                 <th className="py-3 px-4">Employee</th>
                 <th className="py-3 px-4">Project</th>
-                <th className="py-3 px-4">Targets (Leads / Visits / Bookings / Revenue)</th>
+                <th className="py-3 px-4">Targets (Leads / Visits / Bookings)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFECE6] text-xs tabular-nums">
@@ -496,8 +494,7 @@ export default function TeamPage() {
                   <td className="py-3 px-4 font-semibold">{t.user.fullName}</td>
                   <td className="py-3 px-4">{t.project?.name || 'All'}</td>
                   <td className="py-3 px-4">
-                    {t.leadsTarget} Leads • {t.visitsTarget} Visits • {t.bookingsTarget} Bookings •{' '}
-                    {formatCurrencyINR(t.revenueTarget)}
+                    {t.leadsTarget} Leads • {t.visitsTarget} Visits • {t.bookingsTarget} Bookings
                   </td>
                 </tr>
               ))}
@@ -689,15 +686,9 @@ export default function TeamPage() {
                 <div className="text-[#A02B2D]">Conversion Rate</div>
                 <div className="text-xl font-bold text-[#A02B2D] mt-1">{perfModal.perf.conversionRate}%</div>
               </div>
-              <div className="p-3 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB]">
-                <div className="text-[#1E6B4B]">Unit Bookings</div>
-                <div className="text-xl font-bold text-[#1E6B4B] mt-1">{perfModal.perf.bookingsCount ?? 0}</div>
-              </div>
-              <div className="p-3 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB]">
-                <div className="text-[#1E6B4B]">Booked Revenue</div>
-                <div className="text-base font-bold text-[#1E6B4B] mt-1">
-                  {formatCurrencyINR(perfModal.perf.bookedRevenue || 0)}
-                </div>
+              <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#E6E2DA] col-span-2">
+                <div className="text-[#6E6F73]">Total Logged Discussions</div>
+                <div className="text-xl font-bold mt-1">{perfModal.perf.interactions ?? 0}</div>
               </div>
             </div>
             <button type="button" onClick={() => setPerfModal(null)} className="w-full py-2 rounded-lg border border-[#E6E2DA] text-xs font-semibold">
@@ -847,21 +838,12 @@ export default function TeamPage() {
                   className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
                 />
               </div>
-              <div>
+              <div className="col-span-2">
                 <label className="block font-semibold mb-1">Bookings Target</label>
                 <input
                   type="number"
                   value={targetForm.bookingsTarget}
                   onChange={(e) => setTargetForm({ ...targetForm, bookingsTarget: Number(e.target.value) })}
-                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Revenue Target (INR)</label>
-                <input
-                  type="number"
-                  value={targetForm.revenueTarget}
-                  onChange={(e) => setTargetForm({ ...targetForm, revenueTarget: Number(e.target.value) })}
                   className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
                 />
               </div>

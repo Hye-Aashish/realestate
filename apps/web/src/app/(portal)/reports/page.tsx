@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { Printer, FileBarChart2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR } from '@realestate/shared';
 
 export default function ReportsCenterPage() {
   const [reports, setReports] = useState<any>(null);
@@ -11,7 +10,7 @@ export default function ReportsCenterPage() {
   const [projectId, setProjectId] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<
-    'funnel' | 'sources' | 'sites' | 'payments' | 'employees' | 'lost'
+    'funnel' | 'sources' | 'sites' | 'bookings' | 'employees' | 'lost'
   >('funnel');
 
   useEffect(() => {
@@ -40,7 +39,7 @@ export default function ReportsCenterPage() {
         <div>
           <h1 className="text-2xl font-semibold text-[#1D1E22]">Reports & Summary Center</h1>
           <p className="text-sm text-[#6E6F73] mt-0.5">
-            Clean printable reports for Management — Sales Funnel, Lead Sources, Collections, Outstanding, and Staff.
+            Clean printable reports for Management — Sales Funnel, Lead Sources, Bookings & KYC Status, Sites, and Staff.
           </p>
         </div>
 
@@ -72,7 +71,7 @@ export default function ReportsCenterPage() {
         {[
           { id: 'funnel', label: 'Sales Funnel' },
           { id: 'sources', label: 'Lead Source ROI' },
-          { id: 'payments', label: 'Payments & Outstanding' },
+          { id: 'bookings', label: 'Bookings & KYC Status' },
           { id: 'sites', label: 'Site-wise Summary' },
           { id: 'employees', label: 'Staff Performance' },
           { id: 'lost', label: 'Lost Lead Reasons' },
@@ -144,7 +143,7 @@ export default function ReportsCenterPage() {
         </div>
       )}
 
-      {activeTab === 'payments' && (
+      {activeTab === 'bookings' && (
         <div className="card-surface rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -153,26 +152,25 @@ export default function ReportsCenterPage() {
                   <th className="py-3 px-4">Booking</th>
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Project & Unit</th>
-                  <th className="py-3 px-4">Deal Value</th>
-                  <th className="py-3 px-4">Collected</th>
-                  <th className="py-3 px-4">Outstanding</th>
+                  <th className="py-3 px-4">Agreement</th>
+                  <th className="py-3 px-4">KYC / Allotment</th>
+                  <th className="py-3 px-4">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFECE6] tabular-nums">
-                {reports.paymentCollectionReport.map((r: any) => (
+              <tbody className="divide-y divide-[#EFECE6]">
+                {reports.bookingStatusReport.map((r: any) => (
                   <tr key={r.bookingCode}>
                     <td className="py-3 px-4 font-mono text-xs font-semibold">{r.bookingCode}</td>
                     <td className="py-3 px-4 font-semibold">{r.customerName}</td>
                     <td className="py-3 px-4">
                       {r.projectName} ({r.unitNumber})
                     </td>
-                    <td className="py-3 px-4">{formatCurrencyINR(r.totalDealAmount)}</td>
-                    <td className="py-3 px-4 text-[#1E6B4B] font-semibold">
-                      {formatCurrencyINR(r.paidAmount)}
+                    <td className="py-3 px-4 text-xs font-semibold">{r.agreementStatus}</td>
+                    <td className="py-3 px-4 text-xs">
+                      PAN: {r.kycPanVerified ? 'Yes' : 'No'} • Aadhaar: {r.kycAadhaarDone ? 'Yes' : 'No'} •
+                      Allotment: {r.allotmentIssued ? 'Issued' : 'Pending'}
                     </td>
-                    <td className="py-3 px-4 text-[#9F5D14] font-semibold">
-                      {formatCurrencyINR(r.outstandingAmount)}
-                    </td>
+                    <td className="py-3 px-4 text-xs font-semibold text-[#1E6B4B]">{r.status}</td>
                   </tr>
                 ))}
               </tbody>
@@ -191,7 +189,8 @@ export default function ReportsCenterPage() {
                   <th className="py-3 px-4">Leads</th>
                   <th className="py-3 px-4">Visits</th>
                   <th className="py-3 px-4">Bookings</th>
-                  <th className="py-3 px-4">Revenue</th>
+                  <th className="py-3 px-4">Available Units</th>
+                  <th className="py-3 px-4">Conversion</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFECE6] tabular-nums">
@@ -201,7 +200,8 @@ export default function ReportsCenterPage() {
                     <td className="py-3 px-4">{s.leads}</td>
                     <td className="py-3 px-4">{s.visits}</td>
                     <td className="py-3 px-4 font-semibold text-[#1E6B4B]">{s.bookings}</td>
-                    <td className="py-3 px-4 font-semibold">{formatCurrencyINR(s.revenue)}</td>
+                    <td className="py-3 px-4">{s.availableUnits} / {s.totalUnits}</td>
+                    <td className="py-3 px-4 font-semibold text-[#A02B2D]">{s.conversionRate}%</td>
                   </tr>
                 ))}
               </tbody>
@@ -217,9 +217,10 @@ export default function ReportsCenterPage() {
               <tr className="border-b bg-[#FAF9F6] text-xs uppercase text-[#6E6F73]">
                 <th className="py-3 px-4">Employee</th>
                 <th className="py-3 px-4">Leads</th>
+                <th className="py-3 px-4">Calls / Notes</th>
                 <th className="py-3 px-4">Visits</th>
                 <th className="py-3 px-4">Bookings</th>
-                <th className="py-3 px-4">Revenue</th>
+                <th className="py-3 px-4">Conversion</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFECE6] tabular-nums">
@@ -227,9 +228,10 @@ export default function ReportsCenterPage() {
                 <tr key={e.employeeId}>
                   <td className="py-3 px-4 font-semibold">{e.fullName}</td>
                   <td className="py-3 px-4">{e.leadsAssigned}</td>
+                  <td className="py-3 px-4">{e.interactions}</td>
                   <td className="py-3 px-4">{e.siteVisits}</td>
                   <td className="py-3 px-4 font-semibold text-[#1E6B4B]">{e.bookings}</td>
-                  <td className="py-3 px-4 font-semibold">{formatCurrencyINR(e.revenue)}</td>
+                  <td className="py-3 px-4 font-semibold text-[#A02B2D]">{e.conversionRate}%</td>
                 </tr>
               ))}
             </tbody>

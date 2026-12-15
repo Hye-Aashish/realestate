@@ -450,7 +450,6 @@ async function main() {
       leadsTarget: 40,
       visitsTarget: 15,
       bookingsTarget: 4,
-      revenueTarget: 28000000,
     });
 
     const rajesh = await CustomerModel.create({
@@ -651,29 +650,21 @@ async function main() {
 
     const unitGota = await UnitModel.findOne({ projectId: projects[7]._id });
     if (unitGota) {
-      const bk = await BookingModel.create({
+      await BookingModel.create({
         bookingCode: 'SG-BK-00001',
         customerId: kavita._id,
         leadId: leadKavita._id,
         projectId: projects[7]._id,
         unitId: unitGota._id,
         executiveId: tl?._id || sales1._id,
-        totalDealAmount: 7600000,
-        bookingAmount: 500000,
-        paidAmount: 1500000,
+        totalDealAmount: 0,
+        bookingAmount: 0,
+        paidAmount: 0,
         status: 'CONFIRMED',
         agreementStatus: 'SENT',
         kycPanVerified: true,
         kycAadhaarDone: true,
         allotmentIssued: true,
-      });
-      await BookingPaymentModel.create({
-        bookingId: bk._id,
-        receiptCode: 'SG-RCPT-00001',
-        milestone: 'Booking Token',
-        amount: 500000,
-        paymentMode: 'NEFT',
-        referenceNo: 'NEFT-SG-BK-00001',
       });
       await UnitModel.updateOne({ _id: unitGota._id }, { $set: { status: UnitStatus.BOOKED } });
     }

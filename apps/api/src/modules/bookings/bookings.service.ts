@@ -10,10 +10,6 @@ import { PermissionCode, PipelineStage, RoleCode, UnitStatus } from '@realestate
 import {
   Booking,
   BookingDocument,
-  BookingPayment,
-  BookingPaymentDocument,
-  BookingRefund,
-  BookingRefundDocument,
   Customer,
   CustomerDocument,
   InteractionLog,
@@ -36,7 +32,6 @@ import { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import {
   CancelBookingDto,
   CreateBookingDto,
-  RecordPaymentDto,
   UpdateBookingDto,
 } from './dto/bookings.dto';
 
@@ -44,8 +39,6 @@ import {
 export class BookingsService {
   constructor(
     @InjectModel(Booking.name) private readonly bookingModel: Model<BookingDocument>,
-    @InjectModel(BookingPayment.name) private readonly paymentModel: Model<BookingPaymentDocument>,
-    @InjectModel(BookingRefund.name) private readonly refundModel: Model<BookingRefundDocument>,
     @InjectModel(Unit.name) private readonly unitModel: Model<UnitDocument>,
     @InjectModel(Tower.name) private readonly towerModel: Model<TowerDocument>,
     @InjectModel(Project.name) private readonly projectModel: Model<ProjectDocument>,
@@ -80,14 +73,14 @@ export class BookingsService {
     return `SG-BK-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
   }
 
-  private async nextReceiptCode() {
-    const last = await this.paymentModel
-      .findOne()
-      .sort({ receiptCode: -1 })
-      .select('receiptCode')
-      .lean();
-    const num = last ? Number(last.receiptCode.split('-').pop() || '0') : 0;
-    return `SG-RCPT-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
+  private sanitizeBooking(b: any) {
+    const {
+      totalDealAmount: _td,
+      bookingAmount: _ba,
+      paidAmount: _pa,
+      ...rest
+    } = normalizeDoc(b);
+    return rest;
   }
 
   async listBookings(user: AuthenticatedUser, projectId?: string, status?: string) {
@@ -106,15 +99,12 @@ export class BookingsService {
     const bookings = await this.bookingModel.find(where).sort({ createdAt: -1 }).lean();
     if (bookings.length === 0) return [];
 
-    const bookingIds = bookings.map((b) => b._id);
-    const [customers, projects, units, towers, users, payments, refunds] = await Promise.all([
+    const [customers, projects, units, towers, users] = await Promise.all([
       this.customerModel.find().select('customerCode fullName primaryPhone').lean(),
       this.projectModel.find().select('code name city').lean(),
       this.unitModel.find().select('unitNumber unitType floorNumber towerId').lean(),
       this.towerModel.find().select('name').lean(),
       this.userModel.find().select('fullName employeeCode').lean(),
-      this.paymentModel.find({ bookingId: { $in: bookingIds } }).sort({ paidAt: -1 }).lean(),
-      this.refundModel.find({ bookingId: { $in: bookingIds } }).sort({ createdAt: -1 }).lean(),
     ]);
 
     const custMap = new Map(customers.map((c) => [strId(c._id), normalizeDoc(c)]));
@@ -134,18 +124,13 @@ export class BookingsService {
     );
     const userMap = new Map(users.map((u) => [strId(u._id), normalizeDoc(u)]));
 
-    return bookings.map((b) => {
-      const bId = strId(b._id);
-      return {
-        ...normalizeDoc(b),
-        customer: custMap.get(strId(b.customerId)) || null,
-        project: projMap.get(strId(b.projectId)) || null,
-        unit: unitMap.get(strId(b.unitId)) || null,
-        executive: b.executiveId ? userMap.get(strId(b.executiveId)) || null : null,
-        payments: normalizeDoc(payments.filter((p) => strId(p.bookingId) === bId)),
-        refunds: normalizeDoc(refunds.filter((r) => strId(r.bookingId) === bId)),
-      };
-    });
+    return bookings.map((b) => ({
+      ...this.sanitizeBooking(b),
+      customer: custMap.get(strId(b.customerId)) || null,
+      project: projMap.get(strId(b.projectId)) || null,
+      unit: unitMap.get(strId(b.unitId)) || null,
+      executive: b.executiveId ? userMap.get(strId(b.executiveId)) || null : null,
+    }));
   }
 
   async createBooking(user: AuthenticatedUser, dto: CreateBookingDto) {
@@ -167,7 +152,6 @@ export class BookingsService {
     }
 
     const bookingCode = await this.nextBookingCode();
-    const receiptCode = await this.nextReceiptCode();
 
     const booking = await this.bookingModel.create({
       bookingCode,
@@ -176,22 +160,12 @@ export class BookingsService {
       projectId: toObjectId(dto.projectId),
       unitId: toObjectId(dto.unitId),
       executiveId: toObjectId(user.userId),
-      totalDealAmount: dto.totalDealAmount,
-      bookingAmount: dto.bookingAmount,
-      paidAmount: dto.bookingAmount,
+      totalDealAmount: 0,
+      bookingAmount: 0,
+      paidAmount: 0,
       status: 'CONFIRMED',
       agreementStatus: 'DRAFT',
       notes: dto.notes,
-    });
-
-    const payment = await this.paymentModel.create({
-      bookingId: booking._id,
-      receiptCode,
-      milestone: 'Booking Token',
-      amount: dto.bookingAmount,
-      paymentMode: dto.paymentMode || 'NEFT',
-      referenceNo: dto.referenceNo || 'TOKEN-INIT',
-      remarks: 'Initial booking amount',
     });
 
     await this.unitModel.updateOne(
@@ -222,11 +196,10 @@ export class BookingsService {
     ]);
 
     return {
-      ...normalizeDoc(booking),
+      ...this.sanitizeBooking(booking),
       customer: normalizeDoc(customer),
       project: normalizeDoc(project),
       unit: normalizeDoc(unit),
-      payments: [normalizeDoc(payment)],
     };
   }
 
@@ -263,48 +236,7 @@ export class BookingsService {
       }
     }
 
-    return normalizeDoc(updated);
-  }
-
-  async recordPayment(user: AuthenticatedUser, bookingId: string, dto: RecordPaymentDto) {
-    if (!isValidObjectId(bookingId)) throw new NotFoundException('Booking not found');
-    const booking = await this.bookingModel.findById(bookingId).lean();
-    if (!booking) throw new NotFoundException('Booking not found');
-    this.assertProjectAccess(user, strId(booking.projectId));
-    if (booking.status === 'CANCELLED') {
-      throw new BadRequestException('Cannot record payment on a cancelled booking');
-    }
-
-    const receiptCode = await this.nextReceiptCode();
-    const payment = await this.paymentModel.create({
-      bookingId: booking._id,
-      receiptCode,
-      milestone: dto.milestone,
-      amount: dto.amount,
-      paymentMode: dto.paymentMode || 'NEFT',
-      referenceNo: dto.referenceNo,
-      remarks: dto.remarks,
-    });
-
-    const newPaid = booking.paidAmount + dto.amount;
-    await this.bookingModel.updateOne(
-      { _id: booking._id },
-      {
-        $set: {
-          paidAmount: newPaid,
-          status: newPaid >= booking.totalDealAmount ? 'COMPLETED' : booking.status,
-        },
-      },
-    );
-
-    if (newPaid >= booking.totalDealAmount) {
-      await this.unitModel.updateOne(
-        { _id: booking.unitId },
-        { $set: { status: UnitStatus.SOLD } },
-      );
-    }
-
-    return normalizeDoc(payment);
+    return this.sanitizeBooking(updated);
   }
 
   async cancelBooking(user: AuthenticatedUser, bookingId: string, dto: CancelBookingDto) {
@@ -316,25 +248,25 @@ export class BookingsService {
       throw new BadRequestException('Booking is already cancelled');
     }
 
-    const refundAmount = Math.max(0, booking.paidAmount - dto.deductionAmount);
+    const updated = await this.bookingModel
+      .findByIdAndUpdate(
+        bookingId,
+        {
+          $set: {
+            status: 'CANCELLED',
+            notes: dto.cancellationReason
+              ? `Cancelled: ${dto.cancellationReason}`
+              : booking.notes,
+          },
+        },
+        { new: true },
+      )
+      .lean();
 
-    const [updated, refund] = await Promise.all([
-      this.bookingModel
-        .findByIdAndUpdate(bookingId, { $set: { status: 'CANCELLED' } }, { new: true })
-        .lean(),
-      this.refundModel.create({
-        bookingId: booking._id,
-        cancellationReason: dto.cancellationReason,
-        deductionAmount: dto.deductionAmount,
-        refundAmount,
-        status: refundAmount === 0 ? 'PROCESSED' : 'PENDING',
-        processedAt: refundAmount === 0 ? new Date() : null,
-      }),
-      this.unitModel.updateOne(
-        { _id: booking.unitId },
-        { $set: { status: UnitStatus.AVAILABLE } },
-      ),
-    ]);
+    await this.unitModel.updateOne(
+      { _id: booking.unitId },
+      { $set: { status: UnitStatus.AVAILABLE } },
+    );
 
     if (booking.leadId) {
       await this.interactionModel.create({
@@ -345,35 +277,10 @@ export class BookingsService {
         channel: 'NOTE',
         direction: 'INTERNAL',
         outcome: 'CANCELLED',
-        summary: `Booking ${booking.bookingCode} cancelled (${dto.cancellationReason}). Refundable: ₹${refundAmount}`,
+        summary: `Booking ${booking.bookingCode} cancelled (${dto.cancellationReason}).`,
       });
     }
 
-    return { booking: normalizeDoc(updated), refund: normalizeDoc(refund) };
-  }
-
-  async processRefund(user: AuthenticatedUser, refundId: string, referenceNo: string) {
-    if (!isValidObjectId(refundId)) throw new NotFoundException('Refund record not found');
-    const refund = await this.refundModel.findById(refundId).lean();
-    if (!refund) throw new NotFoundException('Refund record not found');
-
-    const booking = await this.bookingModel.findById(refund.bookingId).lean();
-    if (!booking) throw new NotFoundException('Booking not found');
-    this.assertProjectAccess(user, strId(booking.projectId));
-
-    const updated = await this.refundModel
-      .findByIdAndUpdate(
-        refundId,
-        {
-          $set: {
-            status: 'PROCESSED',
-            referenceNo,
-            processedAt: new Date(),
-          },
-        },
-        { new: true },
-      )
-      .lean();
-    return normalizeDoc(updated);
+    return { booking: this.sanitizeBooking(updated) };
   }
 }
