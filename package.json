@@ -1,0 +1,20 @@
+{
+  "name": "realestate-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@realestate/api",
+    "dev:web": "npm run dev --workspace=@realestate/web",
+    "build:shared": "npm run build --workspace=@realestate/shared",
+    "build:api": "npm run build --workspace=@realestate/api",
+    "build:web": "npm run build --workspace=@realestate/web",
+    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "test:api": "npm run test --workspace=@realestate/api",
+    "db:push": "npm run db:push --workspace=@realestate/api",
+    "db:seed": "npm run db:seed --workspace=@realestate/api"
+  }
+}

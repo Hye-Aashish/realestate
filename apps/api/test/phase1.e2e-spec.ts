@@ -1,0 +1,199 @@
+import 'dotenv/config';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import * as request from 'supertest';
+import { AppModule } from '../src/app.module';
+
+describe('Phase 1 E2E Verification', () => {
+  let app: INestApplication;
+  let headOfficeToken: string;
+  let siteManagerToken: string;
+  let salesToken: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
+    );
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('logs in Head Office, Site Manager, and Sales Executive', async () => {
+    const hoRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'headoffice@shyamgroup.com', password: 'Password@123' })
+      .expect(201);
+    headOfficeToken = hoRes.body.accessToken;
+    expect(hoRes.body.user.roleCode).toBe('HEAD_OFFICE');
+
+    const smRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'sitemanager@shyamgroup.com', password: 'Password@123' })
+      .expect(201);
+    siteManagerToken = smRes.body.accessToken;
+    expect(smRes.body.user.roleCode).toBe('SITE_MANAGER');
+
+    const seRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'sales1@shyamgroup.com', password: 'Password@123' })
+      .expect(201);
+    salesToken = seRes.body.accessToken;
+    expect(seRes.body.user.roleCode).toBe('SALES_EXECUTIVE');
+  });
+
+  it('enforces multi-site visibility: Head Office sees 15 sites, Site Manager sees 2 sites', async () => {
+    const hoProj = await request(app.getHttpServer())
+      .get('/api/v1/projects')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(hoProj.body.length).toBeGreaterThanOrEqual(15);
+
+    const smProj = await request(app.getHttpServer())
+      .get('/api/v1/projects')
+      .set('Authorization', `Bearer ${siteManagerToken}`)
+      .expect(200);
+    expect(smProj.body.length).toBe(2);
+
+    // Site Manager cannot inspect an unassigned 15th project
+    const unassignedProject = hoProj.body.find(
+      (p: any) => !smProj.body.some((sp: any) => sp.id === p.id),
+    );
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${unassignedProject.id}`)
+      .set('Authorization', `Bearer ${siteManagerToken}`)
+      .expect(403);
+  });
+
+  it('detects Cross-Site Customer History for seeded repeat visitor Rajeshbhai Patel', async () => {
+    const lookupRes = await request(app.getHttpServer())
+      .get('/api/v1/crm/customers/lookup?phone=9825011223')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .expect(200);
+
+    expect(lookupRes.body.found).toBe(true);
+    expect(lookupRes.body.customer.customerCode).toBe('SG-CUST-00001');
+    expect(lookupRes.body.customer.totalProjectsInquired).toBe(2);
+    expect(lookupRes.body.customer.totalSiteVisits).toBe(1);
+    expect(lookupRes.body.customer.lastAttendedBy).toBe('Priya Shah');
+  });
+
+  it('prevents duplicate active lead on same project and returns Employee Panel summary', async () => {
+    const smProj = await request(app.getHttpServer())
+      .get('/api/v1/projects')
+      .set('Authorization', `Bearer ${siteManagerToken}`)
+      .expect(200);
+    const site1Id = smProj.body[0].id;
+
+    // Submitting Rajeshbhai Patel again on Site 1 should detect duplicate!
+    const dupRes = await request(app.getHttpServer())
+      .post('/api/v1/crm/leads')
+      .set('Authorization', `Bearer ${siteManagerToken}`)
+      .send({
+        fullName: 'Rajeshbhai Patel',
+        phone: '09825011223',
+        projectId: site1Id,
+        sourceCode: 'WALK_IN',
+      })
+      .expect(201);
+
+    expect(dupRes.body.duplicateDetected).toBe(true);
+
+    // Employee Panel returns leads, overdue follow-ups, and tasks
+    const panelRes = await request(app.getHttpServer())
+      .get('/api/v1/pipeline/employee-panel')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .expect(200);
+
+    expect(panelRes.body.counts.myLeads).toBeGreaterThanOrEqual(1);
+    expect(panelRes.body.counts.overdueFollowUps).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports creating, reordering, editing, and deleting dynamic pipeline stages', async () => {
+    const initialRes = await request(app.getHttpServer())
+      .get('/api/v1/pipeline/stages')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    // Clean up if any stale test stage remained from an interrupted run
+    for (const s of initialRes.body) {
+      if (['LOAN_PRE_APPROVAL', 'BANK_VERIFICATION'].includes(s.code)) {
+        await request(app.getHttpServer())
+          .delete(`/api/v1/pipeline/stages/${s.id}`)
+          .set('Authorization', `Bearer ${headOfficeToken}`);
+      }
+    }
+
+    const cleanRes = await request(app.getHttpServer())
+      .get('/api/v1/pipeline/stages')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    const initialCount = cleanRes.body.length;
+    expect(initialCount).toBeGreaterThanOrEqual(11);
+
+    // Create a custom stage at position #2
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/pipeline/stages')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .send({ name: 'Loan Pre-Approval', order: 2, color: '#25537B' })
+      .expect(201);
+    const created = createRes.body.find((s: any) => s.name === 'Loan Pre-Approval');
+    expect(created).toBeDefined();
+    expect(created.order).toBe(2);
+
+    // Edit stage name and move to position #3
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/api/v1/pipeline/stages/${created.id}`)
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .send({ name: 'Bank Verification', order: 3 })
+      .expect(200);
+    const updated = patchRes.body.find((s: any) => s.id === created.id);
+    expect(updated.name).toBe('Bank Verification');
+    expect(updated.order).toBe(3);
+
+    // Delete the custom stage cleanly
+    const delRes = await request(app.getHttpServer())
+      .delete(`/api/v1/pipeline/stages/${created.id}`)
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(delRes.body.length).toBe(initialCount);
+  }, 20000);
+
+  it('returns demo accounts, lead detail history, and allows logging discussions', async () => {
+    const accountsRes = await request(app.getHttpServer())
+      .get('/api/v1/auth/demo-accounts')
+      .expect(200);
+    expect(accountsRes.body.length).toBeGreaterThanOrEqual(8);
+
+    const leadsRes = await request(app.getHttpServer())
+      .get('/api/v1/crm/leads')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(leadsRes.body.length).toBeGreaterThanOrEqual(12);
+
+    const firstLead = leadsRes.body[0];
+    const detailRes = await request(app.getHttpServer())
+      .get(`/api/v1/crm/leads/${firstLead.id}`)
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(detailRes.body.lead.id).toBe(firstLead.id);
+
+    const noteRes = await request(app.getHttpServer())
+      .post(`/api/v1/crm/leads/${firstLead.id}/interactions`)
+      .set('Authorization', `Bearer ${salesToken}`)
+      .send({
+        channel: 'CALL',
+        outcome: 'CONNECTED',
+        summary: 'E2E discussion note verified',
+      })
+      .expect(201);
+    expect(noteRes.body.summary).toBe('E2E discussion note verified');
+  }, 15000);
+});

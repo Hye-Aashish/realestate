@@ -1,0 +1,493 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== SECURITY, AUTH & RBAC ====================
+
+model Role {
+  id          String           @id @default(auto()) @map("_id") @db.ObjectId
+  code        String           @unique // HEAD_OFFICE, PROJECT_MANAGER, SITE_MANAGER, TEAM_LEADER, SALES_EXECUTIVE
+  name        String
+  description String?
+  isSystem    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       User[]
+}
+
+model Permission {
+  id            String                   @id @default(auto()) @map("_id") @db.ObjectId
+  code          String                   @unique
+  name          String
+  module        String
+  roles         RolePermission[]
+  userOverrides UserPermissionOverride[]
+}
+
+model RolePermission {
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
+  roleId       String     @db.ObjectId
+  permissionId String     @db.ObjectId
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserPermissionOverride {
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String     @db.ObjectId
+  permissionId String     @db.ObjectId
+  granted      Boolean    @default(true)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId])
+}
+
+model User {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  employeeCode String    @unique // e.g., SG-EMP-0001
+  fullName     String
+  email        String    @unique
+  phone        String
+  designation  String?
+  passwordHash String
+  roleId       String    @db.ObjectId
+  managerId    String?   @db.ObjectId
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  role                Role                     @relation(fields: [roleId], references: [id])
+  manager             User?                    @relation("EmployeeHierarchy", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  subordinates        User[]                   @relation("EmployeeHierarchy")
+  siteAccesses        UserSiteAccess[]
+  permissionOverrides UserPermissionOverride[]
+  refreshTokens       RefreshToken[]
+  loginHistories      LoginHistory[]
+  activityLogs        ActivityLog[]
+  attendances         Attendance[]
+  leaveRequests       LeaveRequest[]           @relation("LeaveApplicant")
+  reviewedLeaves      LeaveRequest[]           @relation("LeaveReviewer")
+  salesTargets        SalesTarget[]
+  dailyTasks          DailyTask[]
+  assignedLeads       Lead[]                   @relation("LeadAssignee")
+  createdLeads        Lead[]                   @relation("LeadCreator")
+  interactions        InteractionLog[]
+  followUps           FollowUp[]
+  attendedVisits      SiteVisit[]
+  stageChanges        PipelineStageHistory[]
+  assignmentsFrom     LeadAssignmentHistory[]  @relation("AssignmentFrom")
+  assignmentsTo       LeadAssignmentHistory[]  @relation("AssignmentTo")
+  assignmentsBy       LeadAssignmentHistory[]  @relation("AssignmentBy")
+}
+
+model UserSiteAccess {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String   @db.ObjectId
+  projectId  String   @db.ObjectId
+  assignedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+}
+
+model RefreshToken {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String    @db.ObjectId
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model LoginHistory {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String?  @db.ObjectId
+  emailAttempted String
+  success        Boolean
+  ipAddress      String?
+  userAgent      String?
+  failureReason  String?
+  createdAt      DateTime @default(now())
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model ActivityLog {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String?  @db.ObjectId
+  action       String
+  entityType   String
+  entityId     String?
+  projectId    String?
+  metadataJson String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@index([projectId])
+}
+
+// ==================== EMPLOYEES, ATTENDANCE, LEAVES & TARGETS ====================
+
+model Attendance {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String    @db.ObjectId
+  projectId   String?   @db.ObjectId
+  date        String    // YYYY-MM-DD
+  checkInAt   DateTime
+  checkOutAt  DateTime?
+  status      String    @default("PRESENT") // PRESENT, HALF_DAY, ABSENT, ON_LEAVE
+  locationTag String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, date])
+}
+
+model LeaveRequest {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String    @db.ObjectId
+  startDate    String    // YYYY-MM-DD
+  endDate      String    // YYYY-MM-DD
+  leaveType    String    // CASUAL, SICK, EARNED
+  reason       String
+  status       String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewedById String?   @db.ObjectId
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+  user         User      @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?     @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+}
+
+model SalesTarget {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String   @db.ObjectId
+  projectId      String?  @db.ObjectId
+  month          String   // YYYY-MM
+  leadsTarget    Int      @default(0)
+  visitsTarget   Int      @default(0)
+  bookingsTarget Int      @default(0)
+  revenueTarget  Float    @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project        Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, month])
+}
+
+model DailyTask {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String    @db.ObjectId
+  leadId      String?   @db.ObjectId
+  projectId   String?   @db.ObjectId
+  title       String
+  description String?
+  dueDate     DateTime
+  status      String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
+  priority    String    @default("MEDIUM") // LOW, MEDIUM, HIGH
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, dueDate])
+}
+
+// ==================== PROJECTS, TOWERS, UNITS & OFFERS (15+ SITES) ====================
+
+model Project {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  code               String   @unique // e.g., SG-SITE-01
+  name               String
+  location           String
+  city               String
+  zone               String?
+  reraNumber         String?
+  propertyType       String   @default("RESIDENTIAL") // RESIDENTIAL, COMMERCIAL, MIXED, PLOTTED
+  status             String   @default("ONGOING") // UPCOMING, ONGOING, READY_TO_MOVE
+  expectedCompletion String?
+  description        String?
+  amenitiesJson      String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  towers       Tower[]
+  units        Unit[]
+  offers       ProjectOffer[]
+  userAccesses UserSiteAccess[]
+  leads        Lead[]
+  interactions InteractionLog[]
+  followUps    FollowUp[]
+  siteVisits   SiteVisit[]
+  attendances  Attendance[]
+  salesTargets SalesTarget[]
+  dailyTasks   DailyTask[]
+}
+
+model Tower {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  projectId     String   @db.ObjectId
+  name          String
+  code          String
+  totalFloors   Int
+  unitsPerFloor Int      @default(4)
+  createdAt     DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  units         Unit[]
+
+  @@unique([projectId, code])
+}
+
+model Unit {
+  id                String      @id @default(auto()) @map("_id") @db.ObjectId
+  projectId         String      @db.ObjectId
+  towerId           String      @db.ObjectId
+  unitNumber        String
+  floorNumber       Int
+  unitType          String      // 1BHK, 2BHK, 3BHK, 4BHK, PENTHOUSE, COMMERCIAL, PLOT
+  carpetAreaSqFt    Float
+  superBuiltUpSqFt  Float
+  facing            String?     // EAST, WEST, NORTH, SOUTH
+  basePrice         Float
+  floorRiseAmount   Float       @default(0)
+  plcAmount         Float       @default(0)
+  gstPercent        Float       @default(5)
+  totalPrice        Float
+  status            String      @default("AVAILABLE") // AVAILABLE, RESERVED, BOOKED, SOLD
+  reservedUntil     DateTime?
+  reservedForLeadId String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tower            Tower       @relation(fields: [towerId], references: [id], onDelete: Cascade)
+  interestedVisits SiteVisit[]
+
+  @@unique([towerId, unitNumber])
+  @@index([projectId, status])
+}
+
+model ProjectOffer {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  projectId     String   @db.ObjectId
+  title         String
+  description   String?
+  discountType  String   @default("FLAT") // FLAT, PERCENT
+  discountValue Float
+  validFrom     DateTime
+  validTo       DateTime
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ==================== CENTRALIZED CRM & CROSS-SITE TRACKING ====================
+
+model Customer {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  customerCode       String   @unique // e.g., SG-CUST-00001
+  fullName           String
+  primaryPhone       String   @unique // Normalized E.164 (+919876543210)
+  secondaryPhone     String?
+  email              String?  // Normalized lowercase
+  city               String?
+  preferredBudgetMin Float?
+  preferredBudgetMax Float?
+  preferredConfig    String?  // 1BHK, 2BHK, 3BHK, 4BHK
+  customerType       String   @default("FIRST_TIME_BUYER") // FIRST_TIME_BUYER, INVESTOR, NRI, UPGRADER
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  leads        Lead[]
+  interactions InteractionLog[]
+  followUps    FollowUp[]
+  siteVisits   SiteVisit[]
+
+  @@index([email])
+}
+
+model LeadSource {
+  id       String  @id @default(auto()) @map("_id") @db.ObjectId
+  code     String  @unique // WEBSITE, FACEBOOK, INSTAGRAM, WALK_IN, CHANNEL_PARTNER, REFERRAL, CSV_IMPORT
+  name     String
+  isActive Boolean @default(true)
+  leads    Lead[]
+}
+
+model Lead {
+  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
+  leadCode           String    @unique // e.g., SG-LD-00001
+  customerId         String    @db.ObjectId
+  projectId          String    @db.ObjectId
+  sourceId           String    @db.ObjectId
+  assignedToId       String?   @db.ObjectId
+  createdById        String?   @db.ObjectId
+  stage              String    @default("NEW_LEAD") // NEW_LEAD -> CLOSED, LOST
+  status             String    @default("ACTIVE") // ACTIVE, WON, LOST
+  priority           String    @default("WARM") // HOT, WARM, COLD, URGENT
+  budgetMin          Float?
+  budgetMax          Float?
+  preferredUnitType  String?
+  lostReason         String?
+  notesSummary       String?
+  isCrossSiteRevisit Boolean   @default(false)
+  lastContactedAt    DateTime?
+  nextFollowUpAt     DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  customer          Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  project           Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source            LeadSource              @relation(fields: [sourceId], references: [id])
+  assignedTo        User?                   @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy         User?                   @relation("LeadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  interactions      InteractionLog[]
+  followUps         FollowUp[]
+  siteVisits        SiteVisit[]
+  stageHistories    PipelineStageHistory[]
+  assignmentHistory LeadAssignmentHistory[]
+  dailyTasks        DailyTask[]
+
+  @@index([projectId, stage])
+  @@index([customerId])
+  @@index([assignedToId])
+}
+
+model LeadAssignmentHistory {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  leadId       String   @db.ObjectId
+  fromUserId   String?  @db.ObjectId
+  toUserId     String   @db.ObjectId
+  assignedById String?  @db.ObjectId
+  reason       String?
+  createdAt    DateTime @default(now())
+  lead         Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromUser     User?    @relation("AssignmentFrom", fields: [fromUserId], references: [id], onDelete: SetNull)
+  toUser       User     @relation("AssignmentTo", fields: [toUserId], references: [id], onDelete: Cascade)
+  assignedBy   User?    @relation("AssignmentBy", fields: [assignedById], references: [id], onDelete: SetNull)
+}
+
+model PipelineStageHistory {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  leadId      String   @db.ObjectId
+  fromStage   String?
+  toStage     String
+  changedById String?  @db.ObjectId
+  note        String?
+  createdAt   DateTime @default(now())
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  changedBy   User?    @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+}
+
+model InteractionLog {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  customerId      String   @db.ObjectId
+  leadId          String   @db.ObjectId
+  projectId       String   @db.ObjectId
+  employeeId      String?  @db.ObjectId
+  channel         String   // CALL, WHATSAPP, EMAIL, SITE_VISIT, NOTE
+  direction       String   @default("OUTBOUND") // OUTBOUND, INBOUND, INTERNAL
+  outcome         String?
+  summary         String
+  durationSeconds Int?
+  createdAt       DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee User?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+  @@index([leadId, createdAt])
+}
+
+model FollowUp {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  leadId       String    @db.ObjectId
+  customerId   String    @db.ObjectId
+  projectId    String    @db.ObjectId
+  assignedToId String    @db.ObjectId
+  scheduledAt  DateTime
+  completedAt  DateTime?
+  status       String    @default("PENDING") // PENDING, COMPLETED, MISSED, CANCELLED
+  channel      String    @default("CALL") // CALL, WHATSAPP, EMAIL
+  notes        String?
+  outcome      String?
+  createdAt    DateTime  @default(now())
+
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedTo User     @relation(fields: [assignedToId], references: [id], onDelete: Cascade)
+
+  @@index([assignedToId, status, scheduledAt])
+  @@index([projectId])
+}
+
+model SiteVisit {
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  leadId            String    @db.ObjectId
+  customerId        String    @db.ObjectId
+  projectId         String    @db.ObjectId
+  attendedById      String    @db.ObjectId
+  interestedUnitId  String?   @db.ObjectId
+  scheduledAt       DateTime
+  visitedAt         DateTime?
+  status            String    @default("SCHEDULED") // SCHEDULED, COMPLETED, NO_SHOW, CANCELLED
+  discussionSummary String?
+  budgetDiscussed   Float?
+  feedback          String?
+  createdAt         DateTime  @default(now())
+
+  lead           Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  attendedBy     User     @relation(fields: [attendedById], references: [id], onDelete: Cascade)
+  interestedUnit Unit?    @relation(fields: [interestedUnitId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, visitedAt])
+  @@index([projectId, scheduledAt])
+  @@index([attendedById, scheduledAt])
+}
+
+// ==================== DYNAMIC PIPELINE STAGES ====================
+
+model PipelineStageConfig {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  code           String   @unique // e.g., NEW_LEAD, CONTACTED, CUSTOM_STAGE
+  name           String
+  order          Int
+  color          String   @default("#A02B2D")
+  isDefault      Boolean  @default(false)
+  isTerminalWon  Boolean  @default(false)
+  isTerminalLost Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([order])
+}

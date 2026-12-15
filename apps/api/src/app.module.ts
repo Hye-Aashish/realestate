@@ -1,0 +1,32 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { PrismaModule } from './prisma/prisma.module';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RbacGuard } from './common/guards/rbac.guard';
+import { SiteScopeGuard } from './common/guards/site-scope.guard';
+import { ActivityLogInterceptor } from './common/interceptors/activity-log.interceptor';
+import { AuthModule } from './modules/auth/auth.module';
+import { SecurityLogsModule } from './modules/security-logs/security-logs.module';
+import { EmployeesModule } from './modules/employees/employees.module';
+import { ProjectsModule } from './modules/projects/projects.module';
+import { CrmModule } from './modules/crm/crm.module';
+import { PipelineModule } from './modules/pipeline/pipeline.module';
+
+@Module({
+  imports: [
+    PrismaModule,
+    AuthModule,
+    SecurityLogsModule,
+    EmployeesModule,
+    ProjectsModule,
+    CrmModule,
+    PipelineModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RbacGuard },
+    { provide: APP_GUARD, useClass: SiteScopeGuard },
+    { provide: APP_INTERCEPTOR, useClass: ActivityLogInterceptor },
+  ],
+})
+export class AppModule {}
