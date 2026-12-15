@@ -4,13 +4,19 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { Observable, tap } from 'rxjs';
-import { PrismaService } from '../../prisma/prisma.service';
+import { ActivityLog, ActivityLogDocument } from '../../database/schemas/all.schemas';
+import { isValidObjectId, toObjectId } from '../../database/mongo.helpers';
 import { AuthenticatedUser } from '../decorators/auth.decorators';
 
 @Injectable()
 export class ActivityLogInterceptor implements NestInterceptor {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @InjectModel(ActivityLog.name)
+    private readonly activityLogModel: Model<ActivityLogDocument>,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const req = context.switchToHttp().getRequest();
@@ -36,19 +42,17 @@ export class ActivityLogInterceptor implements NestInterceptor {
             req.body?.projectId ||
             (responseBody && typeof responseBody === 'object' ? responseBody.projectId : undefined);
 
-          await this.prisma.activityLog.create({
-            data: {
-              userId: user?.userId ?? null,
-              action: `${method} ${path}`,
-              entityType: this.deriveEntityType(path),
-              entityId: entityId ? String(entityId) : null,
-              projectId: projectId ? String(projectId) : null,
-              ipAddress: String(ipAddress),
-              metadataJson: JSON.stringify({
-                params: req.params,
-                query: req.query,
-              }),
-            },
+          await this.activityLogModel.create({
+            userId: isValidObjectId(user?.userId) ? toObjectId(user!.userId) : null,
+            action: `${method} ${path}`,
+            entityType: this.deriveEntityType(path),
+            entityId: entityId ? String(entityId) : null,
+            projectId: projectId ? String(projectId) : null,
+            ipAddress: String(ipAddress),
+            metadataJson: JSON.stringify({
+              params: req.params,
+              query: req.query,
+            }),
           });
         } catch {
           // Never block business operation if activity logging fails

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { PrismaModule } from './prisma/prisma.module';
+import { DatabaseModule } from './database/database.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RbacGuard } from './common/guards/rbac.guard';
 import { SiteScopeGuard } from './common/guards/site-scope.guard';
@@ -16,7 +16,7 @@ import { OperationsModule } from './modules/operations/operations.module';
 
 @Module({
   imports: [
-    PrismaModule,
+    DatabaseModule,
     AuthModule,
     SecurityLogsModule,
     EmployeesModule,

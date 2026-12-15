@@ -14,7 +14,6 @@
     "build:web": "npm run build --workspace=@realestate/web",
     "build": "npm run build:shared && npm run build:api && npm run build:web",
     "test:api": "npm run test --workspace=@realestate/api",
-    "db:push": "npm run db:push --workspace=@realestate/api",
     "db:seed": "npm run db:seed --workspace=@realestate/api"
   }
 }
