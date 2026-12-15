@@ -11,6 +11,8 @@ import { EmployeesModule } from './modules/employees/employees.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { PipelineModule } from './modules/pipeline/pipeline.module';
+import { BookingsModule } from './modules/bookings/bookings.module';
+import { OperationsModule } from './modules/operations/operations.module';
 
 @Module({
   imports: [
@@ -21,6 +23,8 @@ import { PipelineModule } from './modules/pipeline/pipeline.module';
     ProjectsModule,
     CrmModule,
     PipelineModule,
+    BookingsModule,
+    OperationsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

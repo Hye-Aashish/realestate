@@ -15,7 +15,7 @@ export default function HomePage() {
     } else if (user.roleCode === 'SALES_EXECUTIVE') {
       router.replace('/employee-panel');
     } else {
-      router.replace('/crm/leads');
+      router.replace('/dashboard');
     }
   }, [user, loading, router]);
 

@@ -4,10 +4,16 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  LayoutDashboard,
   Building2,
   Users,
   Kanban,
   Briefcase,
+  Receipt,
+  HardHat,
+  LifeBuoy,
+  Filter,
+  FileBarChart2,
   UserCog,
   Shield,
   LogOut,
@@ -18,48 +24,38 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { PermissionCode } from '@realestate/shared';
 
-const NAV_ITEMS = [
+const NAV_GROUPS = [
   {
-    href: '/employee-panel',
-    label: 'My Desk',
-    sub: 'Follow-ups, Visits & Tasks',
-    icon: Briefcase,
-    permission: null,
+    group: 'Home & Daily Work',
+    items: [
+      { href: '/dashboard', label: 'Overview Dashboard', sub: 'Business, Sites & Team', icon: LayoutDashboard, permission: null },
+      { href: '/employee-panel', label: 'My Daily Desk', sub: 'Calls, Visits & Tasks', icon: Briefcase, permission: null },
+    ],
   },
   {
-    href: '/crm/leads',
-    label: 'Leads & Customers',
-    sub: 'Centralized CRM & 360°',
-    icon: Users,
-    permission: null,
+    group: 'Sales & Customers',
+    items: [
+      { href: '/crm/leads', label: 'Customers & Leads', sub: 'History & 360° Profile', icon: Users, permission: null },
+      { href: '/crm/pipeline', label: 'Sales Pipeline', sub: 'Drag & Drop Stages', icon: Kanban, permission: null },
+      { href: '/bookings', label: 'Bookings & Payments', sub: 'Flats, Receipts & Refunds', icon: Receipt, permission: null },
+      { href: '/segments', label: 'Customer Filter', sub: 'Search Buyers by Budget', icon: Filter, permission: null },
+    ],
   },
   {
-    href: '/crm/pipeline',
-    label: 'Sales Pipeline',
-    sub: '10-Stage Funnel Board',
-    icon: Kanban,
-    permission: null,
+    group: 'Sites & Support',
+    items: [
+      { href: '/projects', label: '15+ Sites & Flats', sub: 'Towers, Units & Pricing', icon: Building2, permission: null },
+      { href: '/construction', label: 'Site Construction', sub: 'Progress & Milestones', icon: HardHat, permission: null },
+      { href: '/support', label: 'Customer Support', sub: 'Complaints & Tickets', icon: LifeBuoy, permission: null },
+      { href: '/reports', label: 'Reports & Print', sub: 'Summary & CSV Export', icon: FileBarChart2, permission: null },
+    ],
   },
   {
-    href: '/projects',
-    label: 'Projects & Units',
-    sub: '15+ Sites & Inventory',
-    icon: Building2,
-    permission: null,
-  },
-  {
-    href: '/team',
-    label: 'Team & Attendance',
-    sub: 'Staff, Leaves & Targets',
-    icon: UserCog,
-    permission: null,
-  },
-  {
-    href: '/admin',
-    label: 'Security & Audit',
-    sub: 'RBAC, Logins & Activity',
-    icon: Shield,
-    permission: PermissionCode.SECURITY_LOGS_VIEW,
+    group: 'Staff & Settings',
+    items: [
+      { href: '/team', label: 'Staff & Attendance', sub: 'Employees, Leaves & Goals', icon: UserCog, permission: null },
+      { href: '/admin', label: 'Permissions & Logs', sub: 'Roles, Logins & Audit', icon: Shield, permission: PermissionCode.SECURITY_LOGS_VIEW },
+    ],
   },
 ];
 
@@ -70,19 +66,18 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  const visibleItems = NAV_ITEMS.filter(
+  const allItems = NAV_GROUPS.flatMap((g) => g.items).filter(
     (item) => !item.permission || hasPermission(item.permission),
   );
-
-  const currentNav = visibleItems.find(
+  const currentNav = allItems.find(
     (item) => pathname === item.href || pathname.startsWith(item.href + '/'),
   );
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-white border-r border-[#E6E2DA] text-[#1D1E22]">
       {/* Exact Vector Shyam Group Logo */}
-      <div className="px-5 py-4 border-b border-[#E6E2DA] flex items-center justify-center">
-        <Link href="/crm/leads" className="block" onClick={() => setMobileOpen(false)}>
+      <div className="px-5 py-4 border-b border-[#E6E2DA] flex items-center justify-center shrink-0">
+        <Link href="/dashboard" className="block" onClick={() => setMobileOpen(false)}>
           <img
             src="/brand/shyam-logo-compact.svg"
             alt="Shyam Group"
@@ -91,51 +86,59 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         </Link>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-[#6E6F73]">
-          Workspace
-        </div>
-        {visibleItems.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(item.href + '/');
-          const Icon = item.icon;
+      <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
+        {NAV_GROUPS.map((grp) => {
+          const visible = grp.items.filter(
+            (item) => !item.permission || hasPermission(item.permission),
+          );
+          if (visible.length === 0) return null;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`group flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition border-l-[3px] ${
-                active
-                  ? 'bg-[#FBF2F2] border-[#A02B2D] text-[#A02B2D] font-semibold'
-                  : 'border-transparent text-[#4B4B4D] hover:bg-[#F8F6F2] hover:text-[#1D1E22] font-medium'
-              }`}
-            >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  active ? 'text-[#A02B2D]' : 'text-[#6E6F73] group-hover:text-[#1D1E22]'
-                }`}
-              />
-              <div className="min-w-0">
-                <div className="leading-tight truncate">{item.label}</div>
-                <div className="text-[10px] text-[#6E6F73] font-normal truncate mt-0.5">
-                  {item.sub}
-                </div>
+            <div key={grp.group} className="space-y-1">
+              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#6E6F73]">
+                {grp.group}
               </div>
-            </Link>
+              {visible.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(item.href + '/');
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={`group flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-sm transition border-l-[3px] ${
+                      active
+                        ? 'bg-[#FBF2F2] border-[#A02B2D] text-[#A02B2D] font-semibold'
+                        : 'border-transparent text-[#4B4B4D] hover:bg-[#F8F6F2] hover:text-[#1D1E22] font-medium'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[#A02B2D]' : 'text-[#6E6F73] group-hover:text-[#1D1E22]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="leading-tight truncate">{item.label}</div>
+                      <div className="text-[11px] text-[#6E6F73] font-normal truncate mt-0.5">
+                        {item.sub}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
 
       {/* Signed-in User Card */}
-      <div className="p-3.5 border-t border-[#E6E2DA] bg-[#FAF9F6] space-y-2.5">
+      <div className="p-3.5 border-t border-[#E6E2DA] bg-[#FAF9F6] space-y-2.5 shrink-0">
         <div className="rounded-xl bg-white border border-[#E6E2DA] p-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[#1D1E22] truncate">{user.fullName}</span>
-          </div>
+          <div className="font-semibold text-[#1D1E22] truncate text-sm">{user.fullName}</div>
           <div className="text-[#6E6F73] mt-0.5 flex items-center justify-between">
             <span>{user.roleName}</span>
-            <span className="font-mono text-[10px] text-[#4B4B4D]">{user.employeeCode}</span>
+            <span className="font-mono text-[11px] text-[#4B4B4D]">{user.employeeCode}</span>
           </div>
-          <div className="mt-2 pt-2 border-t border-[#E6E2DA] flex items-center gap-1.5 text-[11px] font-medium text-[#A02B2D]">
+          <div className="mt-2 pt-2 border-t border-[#E6E2DA] flex items-center gap-1.5 text-xs font-medium text-[#A02B2D]">
             <MapPin className="w-3.5 h-3.5 shrink-0" />
             <span>
               {user.roleCode === 'HEAD_OFFICE'
@@ -148,14 +151,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={logout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[#4B4B4D] bg-white border border-[#E6E2DA] hover:border-[#A02B2D] hover:text-[#A02B2D] transition"
+          className="w-full min-h-[42px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[#4B4B4D] bg-white border border-[#E6E2DA] hover:border-[#A02B2D] hover:text-[#A02B2D] transition"
         >
-          <LogOut className="w-3.5 h-3.5" />
+          <LogOut className="w-4 h-4" />
           <span>Sign Out</span>
         </button>
       </div>
     </div>
   );
+
+  const isPipeline = pathname === '/crm/pipeline';
 
   return (
     <div className="min-h-screen flex bg-[#F8F6F2]">
@@ -167,15 +172,15 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-64 h-full">
+          <div className="w-72 h-full">
             <SidebarContent />
           </div>
-          <div className="flex-1 bg-black/30 backdrop-blur-[2px]" onClick={() => setMobileOpen(false)} />
+          <div className="flex-1 bg-black/35 backdrop-blur-[2px]" onClick={() => setMobileOpen(false)} />
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
         {/* Clean Top Context Strip */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E6E2DA] px-4 md:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -183,7 +188,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               type="button"
               aria-label="Open menu"
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="lg:hidden p-2 rounded-lg hover:bg-[#F8F6F2] text-[#4B4B4D]"
+              className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-[#F8F6F2] text-[#1D1E22]"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -192,25 +197,25 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               alt="Shyam Group"
               className="h-7 w-auto lg:hidden"
             />
-            <div className="hidden sm:flex items-center gap-2 text-xs text-[#6E6F73]">
+            <div className="hidden sm:flex items-center gap-2 text-sm text-[#6E6F73]">
               <span className="font-semibold text-[#1D1E22]">{currentNav?.label || 'Shyam Group'}</span>
               {currentNav?.sub && (
                 <>
                   <span className="text-[#BDBFC1]">/</span>
-                  <span>{currentNav.sub}</span>
+                  <span className="text-xs">{currentNav.sub}</span>
                 </>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F8F6F2] border border-[#E6E2DA] text-[11px] font-medium text-[#4B4B4D]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1E6B4B]" />
+            <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F6F2] border border-[#E6E2DA] text-xs font-medium text-[#4B4B4D]">
+              <span className="w-2 h-2 rounded-full bg-[#1E6B4B]" />
               {user.roleName}
             </span>
             <Link
               href="/employee-panel"
-              className="px-3 py-1.5 rounded-lg bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-semibold text-[#A02B2D] hover:bg-[#A02B2D] hover:text-white transition"
+              className="px-3.5 py-2 rounded-lg bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-semibold text-[#A02B2D] hover:bg-[#A02B2D] hover:text-white transition"
             >
               My Desk
             </Link>
@@ -219,7 +224,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
         <main
           className={
-            pathname === '/crm/pipeline'
+            isPipeline
               ? 'flex-1 flex flex-col min-w-0 h-[calc(100vh-3.5rem)] overflow-hidden'
               : 'flex-1 p-4 md:p-6 lg:p-8 max-w-[1440px] w-full mx-auto'
           }
@@ -227,6 +232,54 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* Senior-Friendly Mobile Bottom Navigation Bar */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E6E2DA] grid grid-cols-5 h-16">
+        <Link
+          href="/dashboard"
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+            pathname === '/dashboard' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+          }`}
+        >
+          <LayoutDashboard className="w-5 h-5" />
+          <span>Home</span>
+        </Link>
+        <Link
+          href="/crm/leads"
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+            pathname.startsWith('/crm/leads') ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+          }`}
+        >
+          <Users className="w-5 h-5" />
+          <span>Leads</span>
+        </Link>
+        <Link
+          href="/bookings"
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+            pathname === '/bookings' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+          }`}
+        >
+          <Receipt className="w-5 h-5" />
+          <span>Bookings</span>
+        </Link>
+        <Link
+          href="/employee-panel"
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+            pathname === '/employee-panel' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+          }`}
+        >
+          <Briefcase className="w-5 h-5" />
+          <span>My Desk</span>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          className="flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#6E6F73]"
+        >
+          <Menu className="w-5 h-5" />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

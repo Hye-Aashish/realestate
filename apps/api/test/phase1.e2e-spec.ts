@@ -196,4 +196,41 @@ describe('Phase 1 E2E Verification', () => {
       .expect(201);
     expect(noteRes.body.summary).toBe('E2E discussion note verified');
   }, 15000);
+
+  it('returns dashboards, bookings, segments, reports, support tickets, and construction progress', async () => {
+    const [dash, bks, seg, rep, tkt, con] = await Promise.all([
+      request(app.getHttpServer())
+        .get('/api/v1/operations/dashboards')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/bookings')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/operations/segments?unitType=3BHK')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/operations/reports')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/operations/tickets')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/operations/construction')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+    ]);
+
+    expect(dash.body.overall.totalSites).toBeGreaterThanOrEqual(15);
+    expect(dash.body.overall.totalBookings).toBeGreaterThanOrEqual(4);
+    expect(bks.body.length).toBeGreaterThanOrEqual(4);
+    expect(seg.body.totalMatched).toBeGreaterThanOrEqual(1);
+    expect(rep.body.funnelReport.length).toBeGreaterThanOrEqual(10);
+    expect(tkt.body.length).toBeGreaterThanOrEqual(3);
+    expect(con.body.projectProgress.length).toBeGreaterThanOrEqual(15);
+  }, 20000);
 });

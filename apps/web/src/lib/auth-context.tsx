@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (res.user.roleCode === 'SALES_EXECUTIVE') {
       router.push('/employee-panel');
     } else {
-      router.push('/crm/leads');
+      router.push('/dashboard');
     }
   };
 

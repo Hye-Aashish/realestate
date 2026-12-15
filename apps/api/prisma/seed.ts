@@ -1092,6 +1092,213 @@ async function main() {
     }
   }
 
+  // 8. Seed Bookings, Payment Receipts, Support Tickets & Construction Updates
+  const bookingCount = await prisma.booking.count();
+  if (bookingCount === 0 && projects.length >= 6) {
+    const kavita = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00004' } });
+    const harshad = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00005' } });
+    const nidhi = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00006' } });
+    const manish = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00007' } });
+
+    const unitGota = await prisma.unit.findFirst({ where: { projectId: projects[7].id } });
+    const unitPal = await prisma.unit.findFirst({ where: { projectId: projects[2].id } });
+    const unitPiplod = await prisma.unit.findFirst({ where: { projectId: projects[5].id } });
+    const unitVad = await prisma.unit.findFirst({ where: { projectId: projects[11].id } });
+
+    const bookingSeeds = [
+      {
+        code: 'SG-BK-00001',
+        cust: kavita,
+        proj: projects[7],
+        unit: unitGota,
+        exec: tl || sales1,
+        deal: 7600000,
+        token: 500000,
+        paid: 1500000,
+        status: 'CONFIRMED',
+        agreement: 'SENT',
+        pan: true,
+        aadhaar: true,
+        allotment: true,
+      },
+      {
+        code: 'SG-BK-00002',
+        cust: harshad,
+        proj: projects[2],
+        unit: unitPal,
+        exec: sales2,
+        deal: 5100000,
+        token: 300000,
+        paid: 2100000,
+        status: 'CONFIRMED',
+        agreement: 'SIGNED',
+        pan: true,
+        aadhaar: true,
+        allotment: true,
+      },
+      {
+        code: 'SG-BK-00003',
+        cust: nidhi,
+        proj: projects[5],
+        unit: unitPiplod,
+        exec: sales1,
+        deal: 8200000,
+        token: 500000,
+        paid: 4100000,
+        status: 'CONFIRMED',
+        agreement: 'REGISTERED',
+        pan: true,
+        aadhaar: true,
+        allotment: true,
+      },
+      {
+        code: 'SG-BK-00004',
+        cust: manish,
+        proj: projects[11],
+        unit: unitVad,
+        exec: tl || sales1,
+        deal: 6800000,
+        token: 400000,
+        paid: 6800000,
+        status: 'COMPLETED',
+        agreement: 'REGISTERED',
+        pan: true,
+        aadhaar: true,
+        allotment: true,
+      },
+    ];
+
+    let rcptIdx = 1;
+    for (const bs of bookingSeeds) {
+      if (!bs.cust || !bs.unit) continue;
+      await prisma.booking.create({
+        data: {
+          bookingCode: bs.code,
+          customerId: bs.cust.id,
+          projectId: bs.proj.id,
+          unitId: bs.unit.id,
+          executiveId: bs.exec?.id,
+          totalDealAmount: bs.deal,
+          bookingAmount: bs.token,
+          paidAmount: bs.paid,
+          status: bs.status,
+          agreementStatus: bs.agreement,
+          kycPanVerified: bs.pan,
+          kycAadhaarDone: bs.aadhaar,
+          allotmentIssued: bs.allotment,
+          payments: {
+            create: [
+              {
+                receiptCode: `SG-RCPT-${String(rcptIdx++).padStart(5, '0')}`,
+                milestone: 'Booking Token',
+                amount: bs.token,
+                paymentMode: 'NEFT',
+                referenceNo: `NEFT-${bs.code}-01`,
+              },
+              ...(bs.paid > bs.token
+                ? [
+                    {
+                      receiptCode: `SG-RCPT-${String(rcptIdx++).padStart(5, '0')}`,
+                      milestone: 'Plinth & Slab Installment',
+                      amount: bs.paid - bs.token,
+                      paymentMode: 'RTGS',
+                      referenceNo: `RTGS-${bs.code}-02`,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        },
+      });
+      await prisma.unit.update({
+        where: { id: bs.unit.id },
+        data: { status: bs.status === 'COMPLETED' ? UnitStatus.SOLD : UnitStatus.BOOKED },
+      });
+    }
+  }
+
+  const ticketCount = await prisma.supportTicket.count();
+  if (ticketCount === 0) {
+    const rajesh = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00001' } });
+    const harshad = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00005' } });
+    const nidhi = await prisma.customer.findUnique({ where: { customerCode: 'SG-CUST-00006' } });
+    const supportUser = userByEmail.get('support@shyamgroup.com') || sm;
+
+    if (rajesh && harshad && nidhi) {
+      await prisma.supportTicket.createMany({
+        data: [
+          {
+            ticketCode: 'SG-TKT-0001',
+            customerId: harshad.id,
+            projectId: projects[2].id,
+            assignedToId: supportUser?.id,
+            category: 'DOCUMENT',
+            subject: 'Need Bank NOC & RERA Registration Copy for SBI Loan',
+            description: 'Customer requested stamped NOC copy for SBI home loan disbursement.',
+            priority: 'HIGH',
+            status: 'IN_PROGRESS',
+            slaDueAt: new Date(Date.now() + 8 * 3600000),
+          },
+          {
+            ticketCode: 'SG-TKT-0002',
+            customerId: nidhi.id,
+            projectId: projects[5].id,
+            assignedToId: supportUser?.id,
+            category: 'PAYMENT_QUERY',
+            subject: 'Confirm NRE Wire Receipt for 2nd Slab Milestone',
+            description: 'Customer shared SWIFT reference from Dubai bank; needs PDF receipt.',
+            priority: 'URGENT',
+            status: 'OPEN',
+            slaDueAt: new Date(Date.now() - 2 * 3600000), // overdue SLA example
+          },
+          {
+            ticketCode: 'SG-TKT-0003',
+            customerId: rajesh.id,
+            projectId: projects[0].id,
+            assignedToId: supportUser?.id,
+            category: 'SERVICE_REQUEST',
+            subject: 'Vastu Consultant Visit Slot Request',
+            description: 'Requested site access on Sunday morning with family Vastu advisor.',
+            priority: 'LOW',
+            status: 'RESOLVED',
+            slaDueAt: new Date(Date.now() - 24 * 3600000),
+            resolvedAt: new Date(Date.now() - 20 * 3600000),
+            resolutionNote: 'Confirmed Sunday 10 AM access with Site Manager Neha Desai.',
+            csatRating: 5,
+          },
+        ],
+      });
+    }
+  }
+
+  const constructionCount = await prisma.constructionUpdate.count();
+  if (constructionCount === 0) {
+    const sampleUpdates = [
+      { idx: 0, title: '5th Floor RCC Slab Completed', range: 'Floors 1-5', pct: 68, exp: '2027-09', sum: 'Tower A & B 5th slab casting completed with curing underway.' },
+      { idx: 1, title: 'Plinth & Basement Waterproofing Done', range: 'Basement + Ground', pct: 35, exp: '2028-02', sum: 'Podium slab reinforcement started across Tower A.' },
+      { idx: 2, title: 'Interior Plaster, Tiles & Painting', range: 'Floors 1-10', pct: 94, exp: '2027-02', sum: 'Final lift installation & external texture painting in progress.' },
+      { idx: 3, title: 'Excavation & Foundation Piling', range: 'Foundation', pct: 22, exp: '2028-06', sum: 'Soil testing and 70% foundation piling completed.' },
+      { idx: 5, title: 'Brickwork & Electrical Conduiting', range: 'Floors 1-6', pct: 58, exp: '2027-11', sum: 'AAC block masonry completed up to 6th floor.' },
+      { idx: 7, title: 'Sample Flat Ready & Club House Structure', range: 'Tower A', pct: 76, exp: '2027-06', sum: 'Sample 3BHK flat open for customer visits.' },
+      { idx: 11, title: 'Possession Handover Ready (OC Received)', range: 'All Floors', pct: 100, exp: '2026-12', sum: 'BU / OC permission received; handover started.' },
+    ];
+    for (const cu of sampleUpdates) {
+      const p = projects[cu.idx];
+      if (!p) continue;
+      await prisma.constructionUpdate.create({
+        data: {
+          projectId: p.id,
+          milestoneTitle: cu.title,
+          floorRange: cu.range,
+          progressPercent: cu.pct,
+          expectedCompletion: cu.exp,
+          summary: cu.sum,
+          updatedByName: 'Aarav Mehta (Senior PM)',
+        },
+      });
+    }
+  }
+
   console.log('Seed completed successfully! Default login password: Password@123');
 }
 
