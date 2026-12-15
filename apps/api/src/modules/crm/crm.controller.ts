@@ -25,6 +25,11 @@ export class CrmController {
     return this.service.getLeadSources();
   }
 
+  @Get('customers')
+  listCustomers(@CurrentUser() user: AuthenticatedUser) {
+    return this.service.listCustomers(user);
+  }
+
   @Get('customers/lookup')
   lookupCrossSite(@Query('phone') phone?: string, @Query('email') email?: string) {
     return this.service.lookupCustomerCrossSite(phone, email);
@@ -57,9 +62,25 @@ export class CrmController {
     });
   }
 
+  @RequirePermissions(PermissionCode.LEADS_IMPORT_EXPORT)
+  @Post('leads/import')
+  importCsv(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { projectId: string; csvText: string },
+  ) {
+    return this.service.importLeadsCsv(user, body.projectId, body.csvText);
+  }
+
+  @RequirePermissions(PermissionCode.LEADS_IMPORT_EXPORT)
+  @Get('leads/export')
+  @Header('Content-Type', 'text/csv')
+  exportCsv(@CurrentUser() user: AuthenticatedUser, @Query('projectId') projectId?: string) {
+    return this.service.exportLeadsCsv(user, projectId);
+  }
+
   @Get('leads/:id')
-  getLeadDetail(@Param('id') id: string) {
-    return this.service.getLeadDetail(id);
+  getLeadDetail(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.service.getLeadDetail(user, id);
   }
 
   @RequirePermissions(PermissionCode.LEADS_CREATE)
@@ -88,8 +109,12 @@ export class CrmController {
   }
 
   @Patch('leads/:id/priority')
-  updatePriority(@Param('id') id: string, @Body() body: { priority: string }) {
-    return this.service.updatePriority(id, body.priority);
+  updatePriority(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { priority: string },
+  ) {
+    return this.service.updatePriority(user, id, body.priority);
   }
 
   @Post('leads/:id/interactions')
@@ -99,21 +124,5 @@ export class CrmController {
     @Body() dto: CreateInteractionDto,
   ) {
     return this.service.logInteraction(user, id, dto);
-  }
-
-  @RequirePermissions(PermissionCode.LEADS_IMPORT_EXPORT)
-  @Post('leads/import')
-  importCsv(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { projectId: string; csvText: string },
-  ) {
-    return this.service.importLeadsCsv(user, body.projectId, body.csvText);
-  }
-
-  @RequirePermissions(PermissionCode.LEADS_IMPORT_EXPORT)
-  @Get('leads/export')
-  @Header('Content-Type', 'text/csv')
-  exportCsv(@CurrentUser() user: AuthenticatedUser, @Query('projectId') projectId?: string) {
-    return this.service.exportLeadsCsv(user, projectId);
   }
 }

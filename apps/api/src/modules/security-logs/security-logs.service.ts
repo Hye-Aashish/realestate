@@ -8,7 +8,7 @@ export class SecurityLogsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getRolesAndPermissions() {
-    const [roles, permissions] = await Promise.all([
+    const [roles, permissions, users] = await Promise.all([
       this.prisma.role.findMany({
         include: {
           permissions: { include: { permission: true } },
@@ -17,6 +17,18 @@ export class SecurityLogsService {
         orderBy: { name: 'asc' },
       }),
       this.prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { code: 'asc' }] }),
+      this.prisma.user.findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          employeeCode: true,
+          fullName: true,
+          email: true,
+          role: { select: { code: true, name: true } },
+          permissionOverrides: { include: { permission: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      }),
     ]);
 
     return {
@@ -30,6 +42,18 @@ export class SecurityLogsService {
         permissionCodes: r.permissions.map((p) => p.permission.code),
       })),
       permissions,
+      users: users.map((u) => ({
+        id: u.id,
+        employeeCode: u.employeeCode,
+        fullName: u.fullName,
+        email: u.email,
+        roleCode: u.role.code,
+        roleName: u.role.name,
+        overrides: u.permissionOverrides.map((ov) => ({
+          permissionCode: ov.permission.code,
+          granted: ov.granted,
+        })),
+      })),
     };
   }
 

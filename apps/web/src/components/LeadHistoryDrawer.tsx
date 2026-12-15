@@ -34,13 +34,17 @@ export function LeadHistoryDrawer({
   const [outcome, setOutcome] = useState('CONNECTED');
   const [summary, setSummary] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadDetail = useCallback(async () => {
     if (!leadId) return;
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch<any>(`/crm/leads/${leadId}`);
       setData(res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load lead history');
     } finally {
       setLoading(false);
     }
@@ -56,6 +60,7 @@ export function LeadHistoryDrawer({
     e.preventDefault();
     if (!summary.trim()) return;
     setSaving(true);
+    setErrorMsg('');
     try {
       await apiFetch(`/crm/leads/${leadId}/interactions`, {
         method: 'POST',
@@ -64,6 +69,8 @@ export function LeadHistoryDrawer({
       setSummary('');
       await loadDetail();
       onUpdated?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not save conversation note');
     } finally {
       setSaving(false);
     }
@@ -119,8 +126,15 @@ export function LeadHistoryDrawer({
 
         {/* Scrollable History Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {loading || !lead ? (
+          {errorMsg && (
+            <div className="p-2.5 rounded-lg bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D]">
+              {errorMsg}
+            </div>
+          )}
+          {loading ? (
             <div className="py-12 text-center text-sm text-[#6E6F73]">Loading conversation history...</div>
+          ) : !lead ? (
+            <div className="py-12 text-center text-sm text-[#6E6F73]">Lead details unavailable.</div>
           ) : (
             <>
               {/* Cross-Site Customer History Alert */}

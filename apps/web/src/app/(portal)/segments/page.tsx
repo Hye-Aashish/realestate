@@ -16,6 +16,7 @@ export default function SegmentsPage() {
     results: [],
   });
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [filters, setFilters] = useState({
     projectId: '',
@@ -35,15 +36,18 @@ export default function SegmentsPage() {
       apiFetch<any[]>('/projects'),
       apiFetch<any[]>('/pipeline/stages'),
       apiFetch<any[]>('/crm/sources'),
-    ]).then(([p, st, sr]) => {
-      setProjects(p);
-      setStages(st);
-      setSources(sr);
-    });
+    ])
+      .then(([p, st, sr]) => {
+        setProjects(p);
+        setStages(st);
+        setSources(sr);
+      })
+      .catch(() => {});
   }, []);
 
   const runSegment = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const qs = new URLSearchParams();
       Object.entries(filters).forEach(([k, v]) => {
@@ -51,6 +55,8 @@ export default function SegmentsPage() {
       });
       const res = await apiFetch<any>(`/operations/segments?${qs.toString()}`);
       setResult(res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to filter customer segments');
     } finally {
       setLoading(false);
     }
@@ -89,6 +95,11 @@ export default function SegmentsPage() {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D]">
+          {errorMsg}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#1D1E22]">Customer Segmentation Filter</h1>
@@ -202,6 +213,18 @@ export default function SegmentsPage() {
             placeholder="Max Budget (INR)"
             className="min-h-[42px] px-3 py-2 rounded-lg border border-[#E6E2DA]"
           />
+
+          <select
+            value={filters.customerType}
+            onChange={(e) => setFilters({ ...filters, customerType: e.target.value })}
+            className="min-h-[42px] px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
+          >
+            <option value="">All Buyer Types</option>
+            <option value="FIRST_TIME_BUYER">First-Time Buyer</option>
+            <option value="UPGRADER">Upgrader</option>
+            <option value="INVESTOR">Investor</option>
+            <option value="NRI">NRI</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFECE6]">
@@ -290,7 +313,7 @@ export default function SegmentsPage() {
                     </td>
                     <td className="py-3 px-4 text-xs">
                       <span className="px-2 py-0.5 rounded bg-[#FBF2F2] text-[#A02B2D] font-semibold">
-                        {r.stage}
+                        {stages.find((s) => s.code === r.stage)?.name || r.stage}
                       </span>{' '}
                       <span className="text-[#6E6F73]">• {r.priority}</span>
                     </td>

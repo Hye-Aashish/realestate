@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { FollowUpStatus, PermissionCode, RoleCode, UnitStatus } from '@realestate/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/auth.decorators';
@@ -7,12 +7,25 @@ import { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 export class OperationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private scopeWhere(user: AuthenticatedUser, projectId?: string) {
-    if (projectId) return { projectId };
-    if (
+  private canViewAllSites(user: AuthenticatedUser) {
+    return (
       user.roleCode === RoleCode.HEAD_OFFICE ||
       user.permissions?.includes(PermissionCode.PROJECTS_VIEW_ALL)
-    ) {
+    );
+  }
+
+  private assertProjectAccess(user: AuthenticatedUser, projectId: string) {
+    if (!this.canViewAllSites(user) && !user.siteIds.includes(projectId)) {
+      throw new ForbiddenException('Project not assigned to your account');
+    }
+  }
+
+  private scopeWhere(user: AuthenticatedUser, projectId?: string) {
+    if (projectId) {
+      this.assertProjectAccess(user, projectId);
+      return { projectId };
+    }
+    if (this.canViewAllSites(user)) {
       return {};
     }
     return { projectId: { in: user.siteIds } };
@@ -387,7 +400,7 @@ export class OperationsService {
 
   async getReports(user: AuthenticatedUser, projectId?: string) {
     const where = this.scopeWhere(user, projectId);
-    const [leads, bookings, stages, dashboards] = await Promise.all([
+    const [leads, bookings, visits, interactions, stages, dashboards] = await Promise.all([
       this.prisma.lead.findMany({
         where,
         include: { source: true, project: true, customer: true },
@@ -396,6 +409,8 @@ export class OperationsService {
         where,
         include: { project: true, customer: true, unit: true, payments: true },
       }),
+      this.prisma.siteVisit.findMany({ where }),
+      this.prisma.interactionLog.findMany({ where }),
       this.prisma.pipelineStageConfig.findMany({ orderBy: { order: 'asc' } }),
       this.getDashboards(user),
     ]);
@@ -420,18 +435,17 @@ export class OperationsService {
     }));
 
     // 3. Payment Collection & Outstanding Report
-    const financialBookings = bookings
-      .filter((b) => b.status !== 'CANCELLED')
-      .map((b) => ({
-        bookingCode: b.bookingCode,
-        customerName: b.customer.fullName,
-        projectName: b.project.name,
-        unitNumber: b.unit.unitNumber,
-        totalDealAmount: b.totalDealAmount,
-        paidAmount: b.paidAmount,
-        outstandingAmount: Math.max(0, b.totalDealAmount - b.paidAmount),
-        agreementStatus: b.agreementStatus,
-      }));
+    const activeBookings = bookings.filter((b) => b.status !== 'CANCELLED');
+    const financialBookings = activeBookings.map((b) => ({
+      bookingCode: b.bookingCode,
+      customerName: b.customer.fullName,
+      projectName: b.project.name,
+      unitNumber: b.unit.unitNumber,
+      totalDealAmount: b.totalDealAmount,
+      paidAmount: b.paidAmount,
+      outstandingAmount: Math.max(0, b.totalDealAmount - b.paidAmount),
+      agreementStatus: b.agreementStatus,
+    }));
 
     // 4. Lost Lead Reasons
     const lostLeads = leads
@@ -444,10 +458,35 @@ export class OperationsService {
         lostReason: l.lostReason || 'Not specified',
       }));
 
+    // 5. Filter siteWise and recompute employeeWise when projectId filter is active
+    const siteWiseReport = projectId
+      ? dashboards.siteWise.filter((s) => s.projectId === projectId)
+      : dashboards.siteWise;
+
+    const employeeReport = projectId
+      ? dashboards.employeeWise.map((emp) => {
+          const eLeads = leads.filter((l) => l.assignedToId === emp.employeeId);
+          const eVisits = visits.filter((v) => v.attendedById === emp.employeeId);
+          const eBookings = activeBookings.filter((b) => b.executiveId === emp.employeeId);
+          const eCalls = interactions.filter((i) => i.employeeId === emp.employeeId);
+          const revenue = eBookings.reduce((s, b) => s + b.totalDealAmount, 0);
+          return {
+            ...emp,
+            leadsAssigned: eLeads.length,
+            interactions: eCalls.length,
+            siteVisits: eVisits.length,
+            bookings: eBookings.length,
+            revenue,
+            conversionRate:
+              eLeads.length > 0 ? Number(((eBookings.length / eLeads.length) * 100).toFixed(1)) : 0,
+          };
+        })
+      : dashboards.employeeWise;
+
     return {
       leadSourceReport: Array.from(bySource.values()),
-      siteWiseReport: dashboards.siteWise,
-      employeeReport: dashboards.employeeWise,
+      siteWiseReport,
+      employeeReport,
       funnelReport: funnel,
       paymentCollectionReport: financialBookings,
       lostLeadReport: lostLeads,
@@ -483,8 +522,13 @@ export class OperationsService {
       assignedToId?: string;
     },
   ) {
-    const count = await this.prisma.supportTicket.count();
-    const ticketCode = `SG-TKT-${String(count + 1).padStart(4, '0')}`;
+    this.assertProjectAccess(user, dto.projectId);
+    const last = await this.prisma.supportTicket.findFirst({
+      orderBy: { ticketCode: 'desc' },
+      select: { ticketCode: true },
+    });
+    const num = last ? Number(last.ticketCode.split('-').pop() || '0') : 0;
+    const ticketCode = `SG-TKT-${String((Number.isFinite(num) ? num : 0) + 1).padStart(4, '0')}`;
     const slaHours = dto.priority === 'URGENT' ? 4 : dto.priority === 'HIGH' ? 12 : 48;
 
     return this.prisma.supportTicket.create({
@@ -508,9 +552,14 @@ export class OperationsService {
   }
 
   async updateTicket(
+    user: AuthenticatedUser,
     id: string,
     dto: { status?: string; resolutionNote?: string; csatRating?: number; assignedToId?: string },
   ) {
+    const existing = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Support ticket not found');
+    this.assertProjectAccess(user, existing.projectId);
+
     const isResolved = dto.status === 'RESOLVED' || dto.status === 'CLOSED';
     return this.prisma.supportTicket.update({
       where: { id },
@@ -537,7 +586,7 @@ export class OperationsService {
       this.prisma.project.findMany({
         where: projectId
           ? { id: projectId }
-          : user.roleCode === RoleCode.HEAD_OFFICE
+          : this.canViewAllSites(user)
           ? { isActive: true }
           : { isActive: true, id: { in: user.siteIds } },
         include: { towers: { select: { id: true, name: true } } },
@@ -576,6 +625,7 @@ export class OperationsService {
       summary: string;
     },
   ) {
+    this.assertProjectAccess(user, dto.projectId);
     const created = await this.prisma.constructionUpdate.create({
       data: {
         projectId: dto.projectId,

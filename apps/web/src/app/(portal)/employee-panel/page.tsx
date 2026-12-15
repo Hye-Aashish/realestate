@@ -35,12 +35,16 @@ export default function EmployeePanelPage() {
   const [visitDiscussion, setVisitDiscussion] = useState('');
   const [visitBudget, setVisitBudget] = useState('');
   const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadPanel = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch<any>('/pipeline/employee-panel');
       setPanel(res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load daily desk');
     } finally {
       setLoading(false);
     }
@@ -51,93 +55,140 @@ export default function EmployeePanelPage() {
   }, [loadPanel]);
 
   const handleCheckIn = async () => {
-    await apiFetch('/employees/attendance/check-in', {
-      method: 'POST',
-      body: JSON.stringify({
-        projectId: user?.sites?.[0]?.id,
-        locationTag: user?.sites?.[0]?.name || 'Head Office',
-      }),
-    });
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch('/employees/attendance/check-in', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: user?.sites?.[0]?.id,
+          locationTag: user?.sites?.[0]?.name || 'Head Office',
+        }),
+      });
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not mark check-in');
+    }
   };
 
   const handleCheckOut = async () => {
-    await apiFetch('/employees/attendance/check-out', { method: 'POST' });
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch('/employees/attendance/check-out', { method: 'POST' });
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not mark check-out');
+    }
   };
 
   const submitFollowUpDone = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!followUpTarget || !followUpOutcome.trim()) return;
-    await apiFetch(`/pipeline/follow-ups/${followUpTarget.id}/complete`, {
-      method: 'PATCH',
-      body: JSON.stringify({ outcome: followUpOutcome.trim() }),
-    });
-    setFollowUpTarget(null);
-    setFollowUpOutcome('');
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/pipeline/follow-ups/${followUpTarget.id}/complete`, {
+        method: 'PATCH',
+        body: JSON.stringify({ outcome: followUpOutcome.trim() }),
+      });
+      setFollowUpTarget(null);
+      setFollowUpOutcome('');
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not complete follow-up');
+    }
   };
 
   const handleBookVisit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!visitModalLead || !visitDate) return;
-    await apiFetch('/pipeline/site-visits', {
-      method: 'POST',
-      body: JSON.stringify({
-        leadId: visitModalLead.id,
-        scheduledAt: new Date(visitDate).toISOString(),
-      }),
-    });
-    setVisitModalLead(null);
-    setVisitDate('');
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch('/pipeline/site-visits', {
+        method: 'POST',
+        body: JSON.stringify({
+          leadId: visitModalLead.id,
+          scheduledAt: new Date(visitDate).toISOString(),
+        }),
+      });
+      setVisitModalLead(null);
+      setVisitDate('');
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not schedule site visit');
+    }
   };
 
   const submitVisitComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!completeVisitTarget || !visitDiscussion.trim()) return;
-    await apiFetch(`/pipeline/site-visits/${completeVisitTarget.id}/complete`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        discussionSummary: visitDiscussion.trim(),
-        budgetDiscussed: visitBudget ? Number(visitBudget) : undefined,
-      }),
-    });
-    setCompleteVisitTarget(null);
-    setVisitDiscussion('');
-    setVisitBudget('');
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/pipeline/site-visits/${completeVisitTarget.id}/complete`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          discussionSummary: visitDiscussion.trim(),
+          budgetDiscussed: visitBudget ? Number(visitBudget) : undefined,
+        }),
+      });
+      setCompleteVisitTarget(null);
+      setVisitDiscussion('');
+      setVisitBudget('');
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not log site visit');
+    }
   };
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
-    await apiFetch('/pipeline/tasks', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: newTaskTitle,
-        dueDate: new Date().toISOString(),
-      }),
-    });
-    setNewTaskTitle('');
-    loadPanel();
+    setErrorMsg('');
+    try {
+      await apiFetch('/pipeline/tasks', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: newTaskTitle,
+          dueDate: new Date().toISOString(),
+        }),
+      });
+      setNewTaskTitle('');
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not add task');
+    }
   };
 
   const toggleTask = async (task: any) => {
-    const next = task.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
-    await apiFetch(`/pipeline/tasks/${task.id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: next }),
-    });
-    loadPanel();
+    setErrorMsg('');
+    try {
+      const next = task.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
+      await apiFetch(`/pipeline/tasks/${task.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: next }),
+      });
+      loadPanel();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update task');
+    }
   };
 
-  if (loading || !panel) {
+  if (loading) {
     return <div className="py-12 text-center text-sm text-[#6E6F73]">Loading My Desk...</div>;
+  }
+
+  if (!panel) {
+    return <div className="py-12 text-center text-sm text-[#A02B2D]">{errorMsg || 'Failed to load desk'}</div>;
   }
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Header + Attendance */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -299,9 +350,13 @@ export default function EmployeePanelPage() {
                     className="p-3 rounded-lg border border-[#E6E2DA] flex items-center justify-between gap-3 text-xs"
                   >
                     <div>
-                      <div className="font-semibold text-sm">
+                      <button
+                        type="button"
+                        onClick={() => v.lead?.id && setActiveLeadId(v.lead.id)}
+                        className="font-semibold text-sm text-[#A02B2D] hover:underline text-left"
+                      >
                         {v.customer.fullName} — {v.project.name}
-                      </div>
+                      </button>
                       <div className="text-[#6E6F73] mt-0.5">
                         {new Date(v.scheduledAt).toLocaleString('en-IN')} • Status: <strong>{v.status}</strong>
                       </div>
@@ -340,9 +395,13 @@ export default function EmployeePanelPage() {
                   }`}
                 >
                   <div>
-                    <div className="font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => f.lead?.id && setActiveLeadId(f.lead.id)}
+                      className="font-semibold text-[#A02B2D] hover:underline text-left"
+                    >
                       {f.customer.fullName} ({f.project.name})
-                    </div>
+                    </button>
                     <div className="text-[#6E6F73] mt-0.5">
                       {new Date(f.scheduledAt).toLocaleString('en-IN')} • {f.status}
                     </div>

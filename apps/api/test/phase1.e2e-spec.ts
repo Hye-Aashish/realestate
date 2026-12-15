@@ -232,5 +232,38 @@ describe('Phase 1 E2E Verification', () => {
     expect(rep.body.funnelReport.length).toBeGreaterThanOrEqual(10);
     expect(tkt.body.length).toBeGreaterThanOrEqual(3);
     expect(con.body.projectProgress.length).toBeGreaterThanOrEqual(15);
-  }, 20000);
+
+    // Verify CSV export route does NOT collide with leads/:id, customers list, Customer 360 bookings/tickets, and site-filtered reports
+    const [csvRes, custRes, projRes] = await Promise.all([
+      request(app.getHttpServer())
+        .get('/api/v1/crm/leads/export')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/crm/customers')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+      request(app.getHttpServer())
+        .get('/api/v1/projects')
+        .set('Authorization', `Bearer ${headOfficeToken}`)
+        .expect(200),
+    ]);
+    expect(csvRes.text).toContain('LeadCode,CustomerCode');
+    expect(custRes.body.length).toBeGreaterThanOrEqual(5);
+
+    const firstCust = custRes.body[0];
+    const c360 = await request(app.getHttpServer())
+      .get(`/api/v1/crm/customers/${firstCust.id}/360`)
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(Array.isArray(c360.body.bookings)).toBe(true);
+    expect(Array.isArray(c360.body.supportTickets)).toBe(true);
+
+    const site1Id = projRes.body[0].id;
+    const siteReport = await request(app.getHttpServer())
+      .get(`/api/v1/operations/reports?projectId=${site1Id}`)
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+    expect(siteReport.body.siteWiseReport.length).toBe(1);
+  }, 25000);
 });

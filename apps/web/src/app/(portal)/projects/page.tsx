@@ -11,6 +11,7 @@ export default function ProjectsPage() {
   const { hasPermission } = useAuth();
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({
@@ -27,9 +28,12 @@ export default function ProjectsPage() {
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch<any[]>('/projects');
       setProjects(res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load projects');
     } finally {
       setLoading(false);
     }
@@ -41,23 +45,28 @@ export default function ProjectsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/projects', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    });
-    setShowCreate(false);
-    setForm({
-      name: '',
-      location: '',
-      city: 'Surat',
-      zone: '',
-      reraNumber: '',
-      propertyType: 'RESIDENTIAL',
-      status: 'ONGOING',
-      expectedCompletion: '2027-12',
-      description: '',
-    });
-    loadProjects();
+    setErrorMsg('');
+    try {
+      await apiFetch('/projects', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setShowCreate(false);
+      setForm({
+        name: '',
+        location: '',
+        city: 'Surat',
+        zone: '',
+        reraNumber: '',
+        propertyType: 'RESIDENTIAL',
+        status: 'ONGOING',
+        expectedCompletion: '2027-12',
+        description: '',
+      });
+      loadProjects();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create project');
+    }
   };
 
   const filtered = projects.filter((p) => {
@@ -73,6 +82,14 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1E22]">

@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PipelineStage, RoleCode, UnitStatus } from '@realestate/shared';
+import { PermissionCode, PipelineStage, RoleCode, UnitStatus } from '@realestate/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import {
@@ -18,16 +18,45 @@ import {
 export class BookingsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private canViewAllSites(user: AuthenticatedUser) {
+    return (
+      user.roleCode === RoleCode.HEAD_OFFICE ||
+      user.permissions?.includes(PermissionCode.PROJECTS_VIEW_ALL)
+    );
+  }
+
+  private assertProjectAccess(user: AuthenticatedUser, projectId: string) {
+    if (!this.canViewAllSites(user) && !user.siteIds.includes(projectId)) {
+      throw new ForbiddenException('Booking belongs to an unassigned project');
+    }
+  }
+
+  private async nextBookingCode() {
+    const last = await this.prisma.booking.findFirst({
+      orderBy: { bookingCode: 'desc' },
+      select: { bookingCode: true },
+    });
+    const num = last ? Number(last.bookingCode.split('-').pop() || '0') : 0;
+    return `SG-BK-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
+  }
+
+  private async nextReceiptCode() {
+    const last = await this.prisma.bookingPayment.findFirst({
+      orderBy: { receiptCode: 'desc' },
+      select: { receiptCode: true },
+    });
+    const num = last ? Number(last.receiptCode.split('-').pop() || '0') : 0;
+    return `SG-RCPT-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
+  }
+
   async listBookings(user: AuthenticatedUser, projectId?: string, status?: string) {
     const where: any = {};
     if (projectId) {
-      if (user.roleCode !== RoleCode.HEAD_OFFICE && !user.siteIds.includes(projectId)) {
-        throw new ForbiddenException('Project not assigned');
-      }
+      this.assertProjectAccess(user, projectId);
       where.projectId = projectId;
     } else if (user.roleCode === RoleCode.SALES_EXECUTIVE) {
       where.executiveId = user.userId;
-    } else if (user.roleCode !== RoleCode.HEAD_OFFICE) {
+    } else if (!this.canViewAllSites(user)) {
       where.projectId = { in: user.siteIds };
     }
     if (status) where.status = status;
@@ -67,10 +96,8 @@ export class BookingsService {
       throw new BadRequestException(`Unit ${unit.unitNumber} is currently ${unit.status} and cannot be booked`);
     }
 
-    const count = await this.prisma.booking.count();
-    const bookingCode = `SG-BK-${String(count + 1).padStart(5, '0')}`;
-    const receiptCount = await this.prisma.bookingPayment.count();
-    const receiptCode = `SG-RCPT-${String(receiptCount + 1).padStart(5, '0')}`;
+    const bookingCode = await this.nextBookingCode();
+    const receiptCode = await this.nextReceiptCode();
 
     const booking = await this.prisma.booking.create({
       data: {
@@ -132,9 +159,10 @@ export class BookingsService {
     return booking;
   }
 
-  async updateBooking(id: string, dto: UpdateBookingDto) {
+  async updateBooking(user: AuthenticatedUser, id: string, dto: UpdateBookingDto) {
     const existing = await this.prisma.booking.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Booking not found');
+    this.assertProjectAccess(user, existing.projectId);
 
     const updated = await this.prisma.booking.update({
       where: { id },
@@ -146,20 +174,38 @@ export class BookingsService {
         where: { id: existing.unitId },
         data: { status: UnitStatus.SOLD },
       });
+      if (existing.leadId) {
+        const lead = await this.prisma.lead.findUnique({ where: { id: existing.leadId } });
+        if (lead && lead.stage !== PipelineStage.CLOSED) {
+          await this.prisma.lead.update({
+            where: { id: lead.id },
+            data: { stage: PipelineStage.CLOSED, status: 'WON' },
+          });
+          await this.prisma.pipelineStageHistory.create({
+            data: {
+              leadId: lead.id,
+              fromStage: lead.stage,
+              toStage: PipelineStage.CLOSED,
+              changedById: user.userId,
+              note: `Booking ${existing.bookingCode} completed/registered`,
+            },
+          });
+        }
+      }
     }
 
     return updated;
   }
 
-  async recordPayment(bookingId: string, dto: RecordPaymentDto) {
+  async recordPayment(user: AuthenticatedUser, bookingId: string, dto: RecordPaymentDto) {
     const booking = await this.prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) throw new NotFoundException('Booking not found');
+    this.assertProjectAccess(user, booking.projectId);
     if (booking.status === 'CANCELLED') {
       throw new BadRequestException('Cannot record payment on a cancelled booking');
     }
 
-    const receiptCount = await this.prisma.bookingPayment.count();
-    const receiptCode = `SG-RCPT-${String(receiptCount + 1).padStart(5, '0')}`;
+    const receiptCode = await this.nextReceiptCode();
 
     const payment = await this.prisma.bookingPayment.create({
       data: {
@@ -182,12 +228,20 @@ export class BookingsService {
       },
     });
 
+    if (newPaid >= booking.totalDealAmount) {
+      await this.prisma.unit.update({
+        where: { id: booking.unitId },
+        data: { status: UnitStatus.SOLD },
+      });
+    }
+
     return payment;
   }
 
-  async cancelBooking(bookingId: string, dto: CancelBookingDto) {
+  async cancelBooking(user: AuthenticatedUser, bookingId: string, dto: CancelBookingDto) {
     const booking = await this.prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) throw new NotFoundException('Booking not found');
+    this.assertProjectAccess(user, booking.projectId);
     if (booking.status === 'CANCELLED') {
       throw new BadRequestException('Booking is already cancelled');
     }
@@ -215,10 +269,32 @@ export class BookingsService {
       }),
     ]);
 
+    if (booking.leadId) {
+      await this.prisma.interactionLog.create({
+        data: {
+          customerId: booking.customerId,
+          leadId: booking.leadId,
+          projectId: booking.projectId,
+          employeeId: user.userId,
+          channel: 'NOTE',
+          direction: 'INTERNAL',
+          outcome: 'CANCELLED',
+          summary: `Booking ${booking.bookingCode} cancelled (${dto.cancellationReason}). Refundable: ₹${refundAmount}`,
+        },
+      });
+    }
+
     return { booking: updated, refund };
   }
 
-  async processRefund(refundId: string, referenceNo: string) {
+  async processRefund(user: AuthenticatedUser, refundId: string, referenceNo: string) {
+    const refund = await this.prisma.bookingRefund.findUnique({
+      where: { id: refundId },
+      include: { booking: true },
+    });
+    if (!refund) throw new NotFoundException('Refund record not found');
+    this.assertProjectAccess(user, refund.booking.projectId);
+
     return this.prisma.bookingRefund.update({
       where: { id: refundId },
       data: {

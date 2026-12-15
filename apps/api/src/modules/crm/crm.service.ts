@@ -29,10 +29,82 @@ import {
 export class CrmService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private canViewAllSites(user: AuthenticatedUser) {
+    return (
+      user.roleCode === RoleCode.HEAD_OFFICE ||
+      user.permissions?.includes(PermissionCode.LEADS_VIEW_ALL_SITES) ||
+      user.permissions?.includes(PermissionCode.PROJECTS_VIEW_ALL)
+    );
+  }
+
+  private assertLeadAccess(
+    user: AuthenticatedUser,
+    lead: { projectId: string; assignedToId: string | null },
+  ) {
+    if (this.canViewAllSites(user)) return;
+    if (!user.siteIds.includes(lead.projectId)) {
+      throw new ForbiddenException('Lead belongs to an unassigned site');
+    }
+    if (
+      user.roleCode === RoleCode.SALES_EXECUTIVE &&
+      lead.assignedToId &&
+      lead.assignedToId !== user.userId
+    ) {
+      throw new ForbiddenException('This lead is assigned to another executive');
+    }
+  }
+
+  private async nextCustomerCode() {
+    const last = await this.prisma.customer.findFirst({
+      orderBy: { customerCode: 'desc' },
+      select: { customerCode: true },
+    });
+    const num = last ? Number(last.customerCode.split('-').pop() || '0') : 0;
+    return `SG-CUST-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
+  }
+
+  private async nextLeadCode() {
+    const last = await this.prisma.lead.findFirst({
+      orderBy: { leadCode: 'desc' },
+      select: { leadCode: true },
+    });
+    const num = last ? Number(last.leadCode.split('-').pop() || '0') : 0;
+    return `SG-LD-${String((Number.isFinite(num) ? num : 0) + 1).padStart(5, '0')}`;
+  }
+
   async getLeadSources() {
     return this.prisma.leadSource.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
+    });
+  }
+
+  async listCustomers(user: AuthenticatedUser) {
+    const canAll =
+      this.canViewAllSites(user) || user.permissions?.includes(PermissionCode.CROSS_SITE_VIEW);
+    const where: any = canAll
+      ? {}
+      : {
+          leads: {
+            some: {
+              projectId: { in: user.siteIds },
+            },
+          },
+        };
+
+    return this.prisma.customer.findMany({
+      where,
+      select: {
+        id: true,
+        customerCode: true,
+        fullName: true,
+        primaryPhone: true,
+        email: true,
+        city: true,
+        preferredConfig: true,
+        customerType: true,
+      },
+      orderBy: { fullName: 'asc' },
     });
   }
 
@@ -160,6 +232,28 @@ export class CrmService {
           },
           orderBy: { scheduledAt: 'desc' },
         },
+        bookings: {
+          include: {
+            project: { select: { id: true, name: true } },
+            unit: {
+              select: {
+                id: true,
+                unitNumber: true,
+                unitType: true,
+                tower: { select: { name: true } },
+              },
+            },
+            payments: { orderBy: { paidAt: 'desc' } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+        supportTickets: {
+          include: {
+            project: { select: { id: true, name: true } },
+            assignedTo: { select: { id: true, fullName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
 
@@ -169,6 +263,10 @@ export class CrmService {
       uniqueProjectsCount: new Set(customer.leads.map((l) => l.projectId)).size,
       totalLeadsCount: customer.leads.length,
       totalCompletedVisits: customer.siteVisits.filter((v) => v.status === 'COMPLETED').length,
+      totalBookingsCount: customer.bookings.filter((b) => b.status !== 'CANCELLED').length,
+      openTicketsCount: customer.supportTickets.filter(
+        (t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS',
+      ).length,
       executivesInvolved: Array.from(
         new Set(
           [
@@ -182,7 +280,7 @@ export class CrmService {
     return { ...customer, crossSiteSummary };
   }
 
-  async getLeadDetail(leadId: string) {
+  async getLeadDetail(user: AuthenticatedUser, leadId: string) {
     const lead = await this.prisma.lead.findUnique({
       where: { id: leadId },
       include: {
@@ -215,6 +313,7 @@ export class CrmService {
       },
     });
     if (!lead) throw new NotFoundException('Lead not found');
+    this.assertLeadAccess(user, lead);
 
     const crossSite = await this.lookupCustomerCrossSite(lead.customer.primaryPhone);
     return {
@@ -249,8 +348,7 @@ export class CrmService {
 
     let isCrossSiteRevisit = false;
     if (!customer) {
-      const custCount = await this.prisma.customer.count();
-      const customerCode = `SG-CUST-${String(custCount + 1).padStart(5, '0')}`;
+      const customerCode = await this.nextCustomerCode();
       customer = await this.prisma.customer.create({
         data: {
           customerCode,
@@ -293,8 +391,7 @@ export class CrmService {
       isCrossSiteRevisit = otherSiteLeads > 0;
     }
 
-    const leadCount = await this.prisma.lead.count();
-    const leadCode = `SG-LD-${String(leadCount + 1).padStart(5, '0')}`;
+    const leadCode = await this.nextLeadCode();
     const assigneeId = dto.assignedToId || (user.roleCode === RoleCode.SALES_EXECUTIVE ? user.userId : null);
     const defaultStage = await this.prisma.pipelineStageConfig.findFirst({
       orderBy: [{ isDefault: 'desc' }, { order: 'asc' }],
@@ -374,7 +471,7 @@ export class CrmService {
     }
 
     if (filters.projectId) {
-      if (user.roleCode !== RoleCode.HEAD_OFFICE && !user.siteIds.includes(filters.projectId)) {
+      if (!this.canViewAllSites(user) && !user.siteIds.includes(filters.projectId)) {
         throw new ForbiddenException('Project not assigned to your account');
       }
       where.projectId = filters.projectId;
@@ -447,6 +544,7 @@ export class CrmService {
   async updateLeadStage(user: AuthenticatedUser, leadId: string, dto: UpdateLeadStageDto) {
     const lead = await this.prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new NotFoundException('Lead not found');
+    this.assertLeadAccess(user, lead);
 
     const stageConfig = await this.prisma.pipelineStageConfig.findUnique({
       where: { code: dto.stage },
@@ -493,7 +591,10 @@ export class CrmService {
     return updated;
   }
 
-  async updatePriority(leadId: string, priority: string) {
+  async updatePriority(user: AuthenticatedUser, leadId: string, priority: string) {
+    const lead = await this.prisma.lead.findUnique({ where: { id: leadId } });
+    if (!lead) throw new NotFoundException('Lead not found');
+    this.assertLeadAccess(user, lead);
     if (!Object.values(LeadPriority).includes(priority as LeadPriority)) {
       throw new BadRequestException('Invalid lead priority');
     }
@@ -506,6 +607,7 @@ export class CrmService {
   async logInteraction(user: AuthenticatedUser, leadId: string, dto: CreateInteractionDto) {
     const lead = await this.prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new NotFoundException('Lead not found');
+    this.assertLeadAccess(user, lead);
 
     const log = await this.prisma.interactionLog.create({
       data: {

@@ -94,18 +94,28 @@ function DonutChart({
 export default function ManagementDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [tab, setTab] = useState<'overall' | 'sites' | 'employees'>('overall');
 
   useEffect(() => {
     apiFetch<any>('/operations/dashboards')
       .then(setData)
+      .catch((err: any) => setErrorMsg(err?.message || 'Failed to load dashboard data'))
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="py-16 text-center text-base text-[#6E6F73]">
         Loading Executive Dashboard...
+      </div>
+    );
+  }
+
+  if (errorMsg || !data) {
+    return (
+      <div className="py-16 text-center text-sm text-[#A02B2D]">
+        {errorMsg || 'Dashboard data unavailable.'}
       </div>
     );
   }
@@ -375,22 +385,26 @@ export default function ManagementDashboardPage() {
                 </Link>
               </div>
               <div className="space-y-3 text-xs">
-                {data.sourceBreakdown.map((src: any) => (
-                  <div key={src.name} className="space-y-1">
-                    <div className="flex justify-between font-medium">
-                      <span>{src.name}</span>
-                      <span className="tabular-nums font-semibold">
-                        {src.total} leads {src.hot > 0 && <span className="text-[#A02B2D]">({src.hot} Hot)</span>}
-                      </span>
+                {data.sourceBreakdown.length === 0 ? (
+                  <p className="text-[#6E6F73]">No lead sources recorded yet.</p>
+                ) : (
+                  data.sourceBreakdown.map((src: any) => (
+                    <div key={src.name} className="space-y-1">
+                      <div className="flex justify-between font-medium">
+                        <span>{src.name}</span>
+                        <span className="tabular-nums font-semibold">
+                          {src.total} leads {src.hot > 0 && <span className="text-[#A02B2D]">({src.hot} Hot)</span>}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-[#FAF9F6] border border-[#E6E2DA] overflow-hidden">
+                        <div
+                          className="h-full bg-[#25537B] rounded-full"
+                          style={{ width: `${Math.round((src.total / maxSourceCount) * 100)}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="w-full h-2.5 rounded-full bg-[#FAF9F6] border border-[#E6E2DA] overflow-hidden">
-                      <div
-                        className="h-full bg-[#25537B] rounded-full"
-                        style={{ width: `${Math.round((src.total / maxSourceCount) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -472,25 +486,33 @@ export default function ManagementDashboardPage() {
                 </Link>
               </div>
               <div className="space-y-2.5">
-                {data.recentActivity.recentBookings.map((b: any) => {
-                  const pct = b.totalDealAmount > 0 ? Math.round((b.paidAmount / b.totalDealAmount) * 100) : 0;
-                  return (
-                    <div key={b.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] text-xs space-y-1.5">
-                      <div className="flex items-center justify-between font-semibold">
-                        <span>
-                          {b.customerName} — {b.projectName} ({b.unitNumber})
-                        </span>
-                        <span className="font-mono text-[#A02B2D]">{b.bookingCode}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[#6E6F73] tabular-nums">
-                        <span>Deal: {formatCurrencyINR(b.totalDealAmount)}</span>
-                        <span className="text-[#1E6B4B] font-semibold">
-                          Paid: {formatCurrencyINR(b.paidAmount)} ({pct}%)
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                {data.recentActivity.recentBookings.length === 0 ? (
+                  <p className="text-xs text-[#6E6F73]">No unit bookings yet.</p>
+                ) : (
+                  data.recentActivity.recentBookings.map((b: any) => {
+                    const pct = b.totalDealAmount > 0 ? Math.round((b.paidAmount / b.totalDealAmount) * 100) : 0;
+                    return (
+                      <Link
+                        key={b.id}
+                        href="/bookings"
+                        className="block p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-[#A02B2D] text-xs space-y-1.5 transition"
+                      >
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>
+                            {b.customerName} — {b.projectName} ({b.unitNumber})
+                          </span>
+                          <span className="font-mono text-[#A02B2D]">{b.bookingCode}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-[#6E6F73] tabular-nums">
+                          <span>Deal: {formatCurrencyINR(b.totalDealAmount)}</span>
+                          <span className="text-[#1E6B4B] font-semibold">
+                            Paid: {formatCurrencyINR(b.paidAmount)} ({pct}%)
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -505,25 +527,29 @@ export default function ManagementDashboardPage() {
                 </Link>
               </div>
               <div className="space-y-2.5">
-                {data.recentActivity.recentInteractions.map((i: any) => (
-                  <Link
-                    key={i.id}
-                    href={`/crm/customers/${i.customerId}`}
-                    className="block p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-[#A02B2D] text-xs space-y-1 transition"
-                  >
-                    <div className="flex items-center justify-between font-semibold">
-                      <span className="inline-flex items-center gap-1.5 text-[#1D1E22]">
-                        <Phone className="w-3 h-3 text-[#A02B2D]" />
-                        {i.customerName} ({i.projectName})
-                      </span>
-                      <span className="text-[11px] text-[#6E6F73]">{i.channel}</span>
-                    </div>
-                    <p className="text-[#4B4B4D] line-clamp-1">{i.summary}</p>
-                    <div className="text-[11px] text-[#6E6F73]">
-                      By {i.employeeName} • {new Date(i.createdAt).toLocaleDateString('en-IN')}
-                    </div>
-                  </Link>
-                ))}
+                {data.recentActivity.recentInteractions.length === 0 ? (
+                  <p className="text-xs text-[#6E6F73]">No customer discussions logged yet.</p>
+                ) : (
+                  data.recentActivity.recentInteractions.map((i: any) => (
+                    <Link
+                      key={i.id}
+                      href={`/crm/customers/${i.customerId}`}
+                      className="block p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-[#A02B2D] text-xs space-y-1 transition"
+                    >
+                      <div className="flex items-center justify-between font-semibold">
+                        <span className="inline-flex items-center gap-1.5 text-[#1D1E22]">
+                          <Phone className="w-3 h-3 text-[#A02B2D]" />
+                          {i.customerName} ({i.projectName})
+                        </span>
+                        <span className="text-[11px] text-[#6E6F73]">{i.channel}</span>
+                      </div>
+                      <p className="text-[#4B4B4D] line-clamp-1">{i.summary}</p>
+                      <div className="text-[11px] text-[#6E6F73]">
+                        By {i.employeeName} • {new Date(i.createdAt).toLocaleDateString('en-IN')}
+                      </div>
+                    </Link>
+                  ))
+                )}
               </div>
             </div>
 
@@ -568,23 +594,27 @@ export default function ManagementDashboardPage() {
                   View →
                 </Link>
               </div>
-              <div className="space-y-2">
-                {data.recentActivity.crossSiteBuyers.map((c: any) => (
-                  <Link
-                    key={c.leadId}
-                    href={`/crm/customers/${c.customerId}`}
-                    className="flex items-center justify-between p-2.5 rounded-lg bg-[#FDF6EA] border border-[#E7C996] text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#1D1E22]">{c.customerName}</div>
-                      <div className="text-[#8A530F]">
-                        {c.projectName} • {c.customerCode}
+              {data.recentActivity.crossSiteBuyers.length === 0 ? (
+                <p className="text-xs text-[#6E6F73]">No cross-site repeat buyers detected yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {data.recentActivity.crossSiteBuyers.map((c: any) => (
+                    <Link
+                      key={c.leadId}
+                      href={`/crm/customers/${c.customerId}`}
+                      className="flex items-center justify-between p-2.5 rounded-lg bg-[#FDF6EA] border border-[#E7C996] text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#1D1E22]">{c.customerName}</div>
+                        <div className="text-[#8A530F]">
+                          {c.projectName} • {c.customerCode}
+                        </div>
                       </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-[#8A530F]" />
-                  </Link>
-                ))}
-              </div>
+                      <ArrowRight className="w-4 h-4 text-[#8A530F]" />
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Open Support Tickets */}
@@ -688,7 +718,9 @@ export default function ManagementDashboardPage() {
                 {data.employeeWise.map((e: any) => (
                   <tr key={e.employeeId} className="hover:bg-[#FAF9F6]">
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-[#1D1E22]">{e.fullName}</div>
+                      <Link href="/team" className="font-semibold text-[#A02B2D] hover:underline">
+                        {e.fullName}
+                      </Link>
                       <div className="text-xs text-[#6E6F73]">
                         {e.roleName} • {e.employeeCode}
                       </div>

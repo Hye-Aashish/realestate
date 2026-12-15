@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
+import React, { Suspense, useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   Phone,
@@ -44,13 +44,15 @@ const STAGE_COLORS = [
   '#6E6F73',
 ];
 
-export default function SalesPipelinePage() {
+function SalesPipelineContent() {
+  const searchParams = useSearchParams();
   const [stages, setStages] = useState<StageConfig[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(() => searchParams.get('projectId') || '');
   const [search, setSearch] = useState('');
 
   // Mouse Drag & Drop state (supports dragging either a LEAD card or a STAGE column)
@@ -89,7 +91,7 @@ export default function SalesPipelinePage() {
   const boardScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    setErrorMsg('');
     try {
       const qs = new URLSearchParams();
       if (projectId) qs.set('projectId', projectId);
@@ -103,6 +105,8 @@ export default function SalesPipelinePage() {
       setStages(stagesRes);
       setLeads(leadsRes);
       setProjects(projRes);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load pipeline');
     } finally {
       setLoading(false);
     }
@@ -132,7 +136,8 @@ export default function SalesPipelinePage() {
         method: 'PATCH',
         body: JSON.stringify({ stage: nextStageCode, lostReason: reason }),
       });
-    } catch {
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not move lead stage');
       loadAll();
     }
   };
@@ -302,6 +307,14 @@ export default function SalesPipelinePage() {
   return (
     <div className="flex flex-col h-full w-full bg-[#F8F6F2]">
       {/* Full-Width Compact Toolbar */}
+      {errorMsg && (
+        <div className="shrink-0 bg-[#FBF2F2] border-b border-[#E8C5C6] px-4 md:px-6 py-2 text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')} className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="shrink-0 bg-white border-b border-[#E6E2DA] px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div>
@@ -537,7 +550,7 @@ export default function SalesPipelinePage() {
                             </span>
                           </div>
 
-                          <div className="pt-1.5 border-t border-[#EFECE6]">
+                          <div className="pt-1.5 border-t border-[#EFECE6]" onMouseDown={(e) => e.stopPropagation()}>
                             <select
                               value={lead.stage}
                               onChange={(e) => commitMoveLead(lead.id, e.target.value)}
@@ -909,5 +922,13 @@ export default function SalesPipelinePage() {
         onUpdated={loadAll}
       />
     </div>
+  );
+}
+
+export default function SalesPipelinePage() {
+  return (
+    <Suspense fallback={<div className="py-12 text-center text-sm text-[#6E6F73]">Loading pipeline...</div>}>
+      <SalesPipelineContent />
+    </Suspense>
   );
 }

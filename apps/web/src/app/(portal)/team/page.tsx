@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, MapPin, BarChart3, X } from 'lucide-react';
+import { Plus, MapPin, BarChart3, X, Pencil } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { LeaveStatus, PermissionCode, RoleCode, ROLE_LABELS, formatCurrencyINR } from '@realestate/shared';
 import { useAuth } from '@/lib/auth-context';
@@ -49,24 +49,38 @@ export default function TeamPage() {
     leaveType: 'CASUAL',
     reason: '',
   });
+  const [errorMsg, setErrorMsg] = useState('');
+  const [editEmp, setEditEmp] = useState<any>(null);
+  const [editForm, setEditForm] = useState({
+    fullName: '',
+    phone: '',
+    designation: '',
+    roleCode: '',
+    isActive: true,
+  });
 
   const loadAll = useCallback(async () => {
-    const [empRes, rolesRes, projRes, attRes, lvRes, tgtRes] = await Promise.all([
-      apiFetch<any[]>('/employees'),
-      apiFetch<any[]>('/employees/roles').catch(() => []),
-      apiFetch<any[]>('/projects'),
-      apiFetch<any[]>('/employees/attendance'),
-      apiFetch<any[]>('/employees/leaves'),
-      apiFetch<any[]>('/employees/targets'),
-    ]);
-    setEmployees(empRes);
-    setRoles(rolesRes);
-    setProjects(projRes);
-    setAttendance(attRes);
-    setLeaves(lvRes);
-    setTargets(tgtRes);
-    if (empRes.length > 0 && !targetForm.userId) {
-      setTargetForm((t) => ({ ...t, userId: empRes[0].id }));
+    setErrorMsg('');
+    try {
+      const [empRes, rolesRes, projRes, attRes, lvRes, tgtRes] = await Promise.all([
+        apiFetch<any[]>('/employees'),
+        apiFetch<any[]>('/employees/roles').catch(() => []),
+        apiFetch<any[]>('/projects'),
+        apiFetch<any[]>('/employees/attendance'),
+        apiFetch<any[]>('/employees/leaves'),
+        apiFetch<any[]>('/employees/targets'),
+      ]);
+      setEmployees(empRes);
+      setRoles(rolesRes);
+      setProjects(projRes);
+      setAttendance(attRes);
+      setLeaves(lvRes);
+      setTargets(tgtRes);
+      if (empRes.length > 0 && !targetForm.userId) {
+        setTargetForm((t) => ({ ...t, userId: empRes[0].id }));
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load team data');
     }
   }, []);
 
@@ -76,21 +90,53 @@ export default function TeamPage() {
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/employees', {
-      method: 'POST',
-      body: JSON.stringify(empForm),
+    setErrorMsg('');
+    try {
+      await apiFetch('/employees', {
+        method: 'POST',
+        body: JSON.stringify(empForm),
+      });
+      setShowCreateEmp(false);
+      setEmpForm({
+        fullName: '',
+        email: '',
+        phone: '',
+        designation: 'Sales Executive',
+        roleCode: RoleCode.SALES_EXECUTIVE,
+        password: 'Password@123',
+        siteIds: [],
+      });
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create employee');
+    }
+  };
+
+  const openEditEmployee = (emp: any) => {
+    setEditEmp(emp);
+    setEditForm({
+      fullName: emp.fullName,
+      phone: emp.phone,
+      designation: emp.designation || '',
+      roleCode: emp.role.code,
+      isActive: emp.isActive,
     });
-    setShowCreateEmp(false);
-    setEmpForm({
-      fullName: '',
-      email: '',
-      phone: '',
-      designation: 'Sales Executive',
-      roleCode: RoleCode.SALES_EXECUTIVE,
-      password: 'Password@123',
-      siteIds: [],
-    });
-    loadAll();
+  };
+
+  const handleUpdateEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editEmp) return;
+    setErrorMsg('');
+    try {
+      await apiFetch(`/employees/${editEmp.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(editForm),
+      });
+      setEditEmp(null);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update employee');
+    }
   };
 
   const openSitesModal = (emp: any) => {
@@ -101,56 +147,89 @@ export default function TeamPage() {
   const saveAssignedSites = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!siteModalEmp) return;
-    await apiFetch(`/employees/${siteModalEmp.id}/sites`, {
-      method: 'PUT',
-      body: JSON.stringify({ siteIds: selectedSiteIds }),
-    });
-    setSiteModalEmp(null);
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/employees/${siteModalEmp.id}/sites`, {
+        method: 'PUT',
+        body: JSON.stringify({ siteIds: selectedSiteIds }),
+      });
+      setSiteModalEmp(null);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update assigned sites');
+    }
   };
 
   const openPerformance = async (emp: any) => {
-    const perf = await apiFetch<any>(`/employees/${emp.id}/performance`);
-    setPerfModal({ emp, perf });
+    setErrorMsg('');
+    try {
+      const perf = await apiFetch<any>(`/employees/${emp.id}/performance`);
+      setPerfModal({ emp, perf });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load performance stats');
+    }
   };
 
   const handleSaveTarget = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/employees/targets', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...targetForm,
-        projectId: targetForm.projectId || undefined,
-        leadsTarget: Number(targetForm.leadsTarget),
-        visitsTarget: Number(targetForm.visitsTarget),
-        bookingsTarget: Number(targetForm.bookingsTarget),
-        revenueTarget: Number(targetForm.revenueTarget),
-      }),
-    });
-    setShowTargetModal(false);
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch('/employees/targets', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...targetForm,
+          projectId: targetForm.projectId || undefined,
+          leadsTarget: Number(targetForm.leadsTarget),
+          visitsTarget: Number(targetForm.visitsTarget),
+          bookingsTarget: Number(targetForm.bookingsTarget),
+          revenueTarget: Number(targetForm.revenueTarget),
+        }),
+      });
+      setShowTargetModal(false);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not save target');
+    }
   };
 
   const applyLeave = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/employees/leaves', {
-      method: 'POST',
-      body: JSON.stringify(leaveForm),
-    });
-    setLeaveForm({ ...leaveForm, reason: '' });
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch('/employees/leaves', {
+        method: 'POST',
+        body: JSON.stringify(leaveForm),
+      });
+      setLeaveForm({ ...leaveForm, reason: '' });
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not submit leave request');
+    }
   };
 
   const decideLeave = async (id: string, status: LeaveStatus) => {
-    await apiFetch(`/employees/leaves/${id}/decision`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/employees/leaves/${id}/decision`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update leave status');
+    }
   };
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Team, Attendance, Leaves & Targets</h1>
@@ -242,6 +321,15 @@ export default function TeamPage() {
                       >
                         <BarChart3 className="w-3.5 h-3.5" /> Stats
                       </button>
+                      {hasPermission(PermissionCode.EMPLOYEES_MANAGE) && (
+                        <button
+                          type="button"
+                          onClick={() => openEditEmployee(e)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E2DA] bg-white text-xs font-semibold hover:border-[#A02B2D]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Edit
+                        </button>
+                      )}
                       {hasPermission(PermissionCode.EMPLOYEES_MANAGE) && e.role.code !== 'HEAD_OFFICE' && (
                         <button
                           type="button"
@@ -601,10 +689,93 @@ export default function TeamPage() {
                 <div className="text-[#A02B2D]">Conversion Rate</div>
                 <div className="text-xl font-bold text-[#A02B2D] mt-1">{perfModal.perf.conversionRate}%</div>
               </div>
+              <div className="p-3 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB]">
+                <div className="text-[#1E6B4B]">Unit Bookings</div>
+                <div className="text-xl font-bold text-[#1E6B4B] mt-1">{perfModal.perf.bookingsCount ?? 0}</div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB]">
+                <div className="text-[#1E6B4B]">Booked Revenue</div>
+                <div className="text-base font-bold text-[#1E6B4B] mt-1">
+                  {formatCurrencyINR(perfModal.perf.bookedRevenue || 0)}
+                </div>
+              </div>
             </div>
             <button type="button" onClick={() => setPerfModal(null)} className="w-full py-2 rounded-lg border border-[#E6E2DA] text-xs font-semibold">
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Employee Modal */}
+      {editEmp && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-[#E6E2DA] shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E6E2DA] pb-3">
+              <h3 className="text-base font-semibold">Edit Employee — {editEmp.employeeCode}</h3>
+              <button type="button" onClick={() => setEditEmp(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateEmployee} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Full Name *</label>
+                <input
+                  required
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Phone *</label>
+                <input
+                  required
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Designation</label>
+                <input
+                  value={editForm.designation}
+                  onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Role</label>
+                <select
+                  value={editForm.roleCode}
+                  onChange={(e) => setEditForm({ ...editForm, roleCode: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
+                >
+                  {roles.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={editForm.isActive}
+                  onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
+                  className="accent-[#A02B2D]"
+                />
+                <span className="font-semibold">Account Active</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditEmp(null)} className="px-4 py-2 rounded-lg border border-[#E6E2DA] font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg btn-primary font-semibold">
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

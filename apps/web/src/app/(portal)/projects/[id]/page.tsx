@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Tag, Plus, X } from 'lucide-react';
+import { ArrowLeft, Tag, Plus, X, HardHat, Users, Receipt } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { formatCurrencyINR, PermissionCode, UnitStatus, UnitType } from '@realestate/shared';
@@ -21,6 +21,7 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<any>(null);
   const [selectedUnit, setSelectedUnit] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -56,12 +57,15 @@ export default function ProjectDetailPage() {
 
   const loadProject = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch<any>(`/projects/${params.id}`);
       setProject(res);
       if (res.towers?.length > 0 && !unitForm.towerId) {
         setUnitForm((u) => ({ ...u, towerId: res.towers[0].id }));
       }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load project details');
     } finally {
       setLoading(false);
     }
@@ -72,63 +76,83 @@ export default function ProjectDetailPage() {
   }, [loadProject]);
 
   const handleStatusChange = async (unitId: string, status: string) => {
-    await apiFetch(`/projects/units/${unitId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
-    setSelectedUnit(null);
-    loadProject();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/projects/units/${unitId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setSelectedUnit(null);
+      loadProject();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update unit status');
+    }
   };
 
   const handleAddTower = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch(`/projects/${params.id}/towers`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...towerForm,
-        totalFloors: Number(towerForm.totalFloors),
-        unitsPerFloor: Number(towerForm.unitsPerFloor),
-      }),
-    });
-    setShowAddTower(false);
-    setTowerForm({ name: '', code: '', totalFloors: 5, unitsPerFloor: 4 });
-    loadProject();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/projects/${params.id}/towers`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...towerForm,
+          totalFloors: Number(towerForm.totalFloors),
+          unitsPerFloor: Number(towerForm.unitsPerFloor),
+        }),
+      });
+      setShowAddTower(false);
+      setTowerForm({ name: '', code: '', totalFloors: 5, unitsPerFloor: 4 });
+      loadProject();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not add tower');
+    }
   };
 
   const handleAddUnit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch(`/projects/${params.id}/units`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...unitForm,
-        floorNumber: Number(unitForm.floorNumber),
-        carpetAreaSqFt: Number(unitForm.carpetAreaSqFt),
-        superBuiltUpSqFt: Number(unitForm.superBuiltUpSqFt),
-        basePrice: Number(unitForm.basePrice),
-        floorRiseAmount: Number(unitForm.floorRiseAmount),
-        plcAmount: Number(unitForm.plcAmount),
-        gstPercent: Number(unitForm.gstPercent),
-      }),
-    });
-    setShowAddUnit(false);
-    setUnitForm((u) => ({ ...u, unitNumber: '' }));
-    loadProject();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/projects/${params.id}/units`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...unitForm,
+          floorNumber: Number(unitForm.floorNumber),
+          carpetAreaSqFt: Number(unitForm.carpetAreaSqFt),
+          superBuiltUpSqFt: Number(unitForm.superBuiltUpSqFt),
+          basePrice: Number(unitForm.basePrice),
+          floorRiseAmount: Number(unitForm.floorRiseAmount),
+          plcAmount: Number(unitForm.plcAmount),
+          gstPercent: Number(unitForm.gstPercent),
+        }),
+      });
+      setShowAddUnit(false);
+      setUnitForm((u) => ({ ...u, unitNumber: '' }));
+      loadProject();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create unit');
+    }
   };
 
   const handleAddOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch(`/projects/${params.id}/offers`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...offerForm,
-        discountValue: Number(offerForm.discountValue),
-        validFrom: new Date(offerForm.validFrom).toISOString(),
-        validTo: new Date(offerForm.validTo).toISOString(),
-      }),
-    });
-    setShowAddOffer(false);
-    setOfferForm({ ...offerForm, title: '', description: '' });
-    loadProject();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/projects/${params.id}/offers`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...offerForm,
+          discountValue: Number(offerForm.discountValue),
+          validFrom: new Date(offerForm.validFrom).toISOString(),
+          validTo: new Date(offerForm.validTo).toISOString(),
+        }),
+      });
+      setShowAddOffer(false);
+      setOfferForm({ ...offerForm, title: '', description: '' });
+      loadProject();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not publish offer');
+    }
   };
 
   if (loading) {
@@ -141,6 +165,14 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link href="/projects" className="p-2 rounded-lg border border-[#E6E2DA] bg-white">
@@ -160,6 +192,24 @@ export default function ProjectDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            href={`/crm/leads?projectId=${project.id}`}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white font-semibold hover:border-[#A02B2D]"
+          >
+            <Users className="w-3.5 h-3.5 text-[#A02B2D]" /> Leads ({project._count?.leads ?? 0})
+          </Link>
+          <Link
+            href={`/bookings?projectId=${project.id}`}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white font-semibold hover:border-[#A02B2D]"
+          >
+            <Receipt className="w-3.5 h-3.5 text-[#1E6B4B]" /> Bookings ({project._count?.bookings ?? 0})
+          </Link>
+          <Link
+            href={`/construction?projectId=${project.id}`}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white font-semibold hover:border-[#A02B2D]"
+          >
+            <HardHat className="w-3.5 h-3.5 text-[#B06D19]" /> Construction
+          </Link>
           {hasPermission(PermissionCode.PROJECTS_MANAGE) && (
             <>
               <button
@@ -249,7 +299,30 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      {/* Towers & Unit Availability Matrix */}
+            {project.constructionUpdates?.length > 0 && (
+              <div className="card-surface rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 bg-[#FAF9F6]">
+                <div className="flex items-center gap-3 text-xs">
+                  <HardHat className="w-4 h-4 text-[#A02B2D] shrink-0" />
+                  <div>
+                    <span className="font-semibold text-[#1D1E22]">
+                      Latest Construction: {project.constructionUpdates[0].milestoneTitle}
+                    </span>{' '}
+                    <span className="text-[#6E6F73]">
+                      ({project.constructionUpdates[0].progressPercent}% complete • Expected{' '}
+                      {project.constructionUpdates[0].expectedCompletion || project.expectedCompletion || 'TBD'})
+                    </span>
+                  </div>
+                </div>
+                <Link
+                  href={`/construction?projectId=${project.id}`}
+                  className="text-xs font-semibold text-[#A02B2D] hover:underline"
+                >
+                  View Updates →
+                </Link>
+              </div>
+            )}
+
+            {/* Towers & Unit Availability Matrix */}
       {project.towers.length === 0 ? (
         <div className="card-surface rounded-xl p-10 text-center text-sm text-[#6E6F73]">
           No towers added to this project yet. Click <strong>Add Tower</strong> to begin configuring units.
@@ -373,6 +446,15 @@ export default function ProjectDetailPage() {
                   ))}
                 </div>
               </div>
+            )}
+
+            {(selectedUnit.status === UnitStatus.AVAILABLE || selectedUnit.status === UnitStatus.RESERVED) && (
+              <Link
+                href={`/bookings?projectId=${project.id}&unitId=${selectedUnit.id}`}
+                className="block w-full text-center py-2.5 rounded-lg btn-primary text-xs font-semibold"
+              >
+                Book This Flat Now →
+              </Link>
             )}
 
             <button

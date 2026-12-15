@@ -75,11 +75,12 @@ export class OperationsController {
 
   @Patch('tickets/:id')
   updateTicket(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body()
     body: { status?: string; resolutionNote?: string; csatRating?: number; assignedToId?: string },
   ) {
-    return this.service.updateTicket(id, body);
+    return this.service.updateTicket(user, id, body);
   }
 
   @Get('construction')

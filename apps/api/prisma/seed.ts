@@ -1105,10 +1105,16 @@ async function main() {
     const unitPiplod = await prisma.unit.findFirst({ where: { projectId: projects[5].id } });
     const unitVad = await prisma.unit.findFirst({ where: { projectId: projects[11].id } });
 
+    const leadKavita = await prisma.lead.findUnique({ where: { leadCode: 'SG-LD-00006' } });
+    const leadHarshad = await prisma.lead.findUnique({ where: { leadCode: 'SG-LD-00008' } });
+    const leadNidhi = await prisma.lead.findUnique({ where: { leadCode: 'SG-LD-00009' } });
+    const leadManish = await prisma.lead.findUnique({ where: { leadCode: 'SG-LD-00010' } });
+
     const bookingSeeds = [
       {
         code: 'SG-BK-00001',
         cust: kavita,
+        leadId: leadKavita?.id || null,
         proj: projects[7],
         unit: unitGota,
         exec: tl || sales1,
@@ -1124,6 +1130,7 @@ async function main() {
       {
         code: 'SG-BK-00002',
         cust: harshad,
+        leadId: leadHarshad?.id || null,
         proj: projects[2],
         unit: unitPal,
         exec: sales2,
@@ -1139,6 +1146,7 @@ async function main() {
       {
         code: 'SG-BK-00003',
         cust: nidhi,
+        leadId: leadNidhi?.id || null,
         proj: projects[5],
         unit: unitPiplod,
         exec: sales1,
@@ -1154,6 +1162,7 @@ async function main() {
       {
         code: 'SG-BK-00004',
         cust: manish,
+        leadId: leadManish?.id || null,
         proj: projects[11],
         unit: unitVad,
         exec: tl || sales1,
@@ -1175,6 +1184,7 @@ async function main() {
         data: {
           bookingCode: bs.code,
           customerId: bs.cust.id,
+          leadId: bs.leadId,
           projectId: bs.proj.id,
           unitId: bs.unit.id,
           executiveId: bs.exec?.id,

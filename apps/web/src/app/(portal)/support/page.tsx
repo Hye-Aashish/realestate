@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { Plus, LifeBuoy, Clock, Star, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 export default function SupportHelpdeskPage() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
-  const [leads, setLeads] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
   const [showCreate, setShowCreate] = useState(false);
@@ -27,23 +29,25 @@ export default function SupportHelpdeskPage() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const qs = statusFilter ? `?status=${statusFilter}` : '';
-      const [tRes, pRes, lRes] = await Promise.all([
+      const [tRes, pRes, cRes] = await Promise.all([
         apiFetch<any[]>(`/operations/tickets${qs}`),
         apiFetch<any[]>('/projects'),
-        apiFetch<any[]>('/crm/leads'),
+        apiFetch<any[]>('/crm/customers').catch(() => []),
       ]);
       setTickets(tRes);
       setProjects(pRes);
-      setLeads(lRes);
-      if (lRes.length > 0 && !form.customerId) {
-        setForm((f) => ({
-          ...f,
-          customerId: lRes[0].customer.id,
-          projectId: lRes[0].project.id,
-        }));
+      setCustomers(cRes);
+      if (cRes.length > 0 && !form.customerId) {
+        setForm((f) => ({ ...f, customerId: cRes[0].id }));
       }
+      if (pRes.length > 0 && !form.projectId) {
+        setForm((f) => ({ ...f, projectId: pRes[0].id }));
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load support tickets');
     } finally {
       setLoading(false);
     }
@@ -55,37 +59,64 @@ export default function SupportHelpdeskPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/operations/tickets', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    });
-    setShowCreate(false);
-    setForm((f) => ({ ...f, subject: '', description: '' }));
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch('/operations/tickets', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setShowCreate(false);
+      setForm((f) => ({ ...f, subject: '', description: '' }));
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create ticket');
+    }
+  };
+
+  const handleStartProgress = async (ticketId: string) => {
+    setErrorMsg('');
+    try {
+      await apiFetch(`/operations/tickets/${ticketId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'IN_PROGRESS' }),
+      });
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update ticket status');
+    }
   };
 
   const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolveTarget) return;
-    await apiFetch(`/operations/tickets/${resolveTarget.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        status: 'RESOLVED',
-        resolutionNote,
-        csatRating: Number(csatRating),
-      }),
-    });
-    setResolveTarget(null);
-    setResolutionNote('');
-    loadAll();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/operations/tickets/${resolveTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'RESOLVED',
+          resolutionNote,
+          csatRating: Number(csatRating),
+        }),
+      });
+      setResolveTarget(null);
+      setResolutionNote('');
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not resolve ticket');
+    }
   };
-
-  const uniqueCustomers = Array.from(
-    new Map(leads.map((l) => [l.customer.id, l.customer])).values(),
-  );
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#1D1E22]">Customer Support & Helpdesk</h1>
@@ -146,8 +177,17 @@ export default function SupportHelpdeskPage() {
                       )}
                     </div>
                     <div className="text-xs text-[#6E6F73] mt-1">
-                      <strong>{t.customer.fullName}</strong> ({t.customer.primaryPhone}) • {t.project.name} •{' '}
-                      {t.category.replace('_', ' ')}
+                      <Link
+                        href={`/crm/customers/${t.customer.id}`}
+                        className="font-semibold text-[#A02B2D] hover:underline"
+                      >
+                        {t.customer.fullName}
+                      </Link>{' '}
+                      ({t.customer.primaryPhone}) •{' '}
+                      <Link href={`/projects/${t.project.id}`} className="hover:underline">
+                        {t.project.name}
+                      </Link>{' '}
+                      • {t.category.replace('_', ' ')}
                     </div>
                   </div>
 
@@ -186,16 +226,27 @@ export default function SupportHelpdeskPage() {
                       </span>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResolveTarget(t);
-                        setResolutionNote('');
-                      }}
-                      className="min-h-[38px] px-3.5 py-1.5 rounded-lg btn-primary font-semibold"
-                    >
-                      Mark Resolved
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {t.status === 'OPEN' && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartProgress(t.id)}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#E6E2DA] bg-white hover:border-[#A02B2D] font-semibold"
+                        >
+                          Start Work
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResolveTarget(t);
+                          setResolutionNote('');
+                        }}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-lg btn-primary font-semibold"
+                      >
+                        Mark Resolved
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -226,7 +277,7 @@ export default function SupportHelpdeskPage() {
                     onChange={(e) => setForm({ ...form, customerId: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
                   >
-                    {uniqueCustomers.map((c: any) => (
+                    {customers.map((c: any) => (
                       <option key={c.id} value={c.id}>
                         {c.fullName} ({c.customerCode})
                       </option>

@@ -73,8 +73,12 @@ export class EmployeesService {
     const role = await this.prisma.role.findUnique({ where: { code: dto.roleCode } });
     if (!role) throw new BadRequestException('Invalid roleCode');
 
-    const count = await this.prisma.user.count();
-    const employeeCode = `SG-EMP-${String(count + 1).padStart(4, '0')}`;
+    const last = await this.prisma.user.findFirst({
+      orderBy: { employeeCode: 'desc' },
+      select: { employeeCode: true },
+    });
+    const num = last ? Number(last.employeeCode.split('-').pop() || '0') : 0;
+    const employeeCode = `SG-EMP-${String((Number.isFinite(num) ? num : 0) + 1).padStart(4, '0')}`;
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
     return this.prisma.user.create({
@@ -247,6 +251,9 @@ export class EmployeesService {
       throw new BadRequestException('Status must be APPROVED or REJECTED');
     }
 
+    const existing = await this.prisma.leaveRequest.findUnique({ where: { id: leaveId } });
+    if (!existing) throw new NotFoundException('Leave request not found');
+
     return this.prisma.leaveRequest.update({
       where: { id: leaveId },
       data: {
@@ -299,6 +306,11 @@ export class EmployeesService {
     const where: any = { month: targetMonth };
     if (user.roleCode === RoleCode.SALES_EXECUTIVE) {
       where.userId = user.userId;
+    } else if (user.roleCode !== RoleCode.HEAD_OFFICE) {
+      where.OR = [
+        { projectId: { in: user.siteIds } },
+        { user: { siteAccesses: { some: { projectId: { in: user.siteIds } } } } },
+      ];
     }
 
     return this.prisma.salesTarget.findMany({
@@ -311,7 +323,7 @@ export class EmployeesService {
   }
 
   async getEmployeePerformance(employeeId: string) {
-    const [totalLeads, completedVisits, wonLeads, interactions, target] = await Promise.all([
+    const [totalLeads, completedVisits, wonLeads, interactions, target, bookings] = await Promise.all([
       this.prisma.lead.count({ where: { assignedToId: employeeId } }),
       this.prisma.siteVisit.count({
         where: { attendedById: employeeId, status: 'COMPLETED' },
@@ -319,12 +331,28 @@ export class EmployeesService {
       this.prisma.lead.count({
         where: {
           assignedToId: employeeId,
-          stage: { in: [PipelineStage.BOOKING, PipelineStage.AGREEMENT, PipelineStage.PAYMENT, PipelineStage.CLOSED] },
+          OR: [
+            { status: 'WON' },
+            {
+              stage: {
+                in: [
+                  PipelineStage.BOOKING,
+                  PipelineStage.AGREEMENT,
+                  PipelineStage.PAYMENT,
+                  PipelineStage.CLOSED,
+                ],
+              },
+            },
+          ],
         },
       }),
       this.prisma.interactionLog.count({ where: { employeeId } }),
       this.prisma.salesTarget.findFirst({
         where: { userId: employeeId, month: new Date().toISOString().slice(0, 7) },
+      }),
+      this.prisma.booking.findMany({
+        where: { executiveId: employeeId, status: { not: 'CANCELLED' } },
+        select: { totalDealAmount: true, paidAmount: true },
       }),
     ]);
 
@@ -333,6 +361,8 @@ export class EmployeesService {
       totalLeads,
       completedVisits,
       conversions: wonLeads,
+      bookingsCount: bookings.length,
+      bookedRevenue: bookings.reduce((s, b) => s + b.totalDealAmount, 0),
       conversionRate: totalLeads > 0 ? Number(((wonLeads / totalLeads) * 100).toFixed(1)) : 0,
       interactions,
       target,

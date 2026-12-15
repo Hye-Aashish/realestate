@@ -9,18 +9,26 @@ export default function ReportsCenterPage() {
   const [reports, setReports] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
   const [projectId, setProjectId] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<
     'funnel' | 'sources' | 'sites' | 'payments' | 'employees' | 'lost'
   >('funnel');
 
   useEffect(() => {
-    apiFetch<any[]>('/projects').then(setProjects);
+    apiFetch<any[]>('/projects').then(setProjects).catch(() => {});
   }, []);
 
   useEffect(() => {
+    setErrorMsg('');
     const qs = projectId ? `?projectId=${projectId}` : '';
-    apiFetch<any>(`/operations/reports${qs}`).then(setReports);
+    apiFetch<any>(`/operations/reports${qs}`)
+      .then(setReports)
+      .catch((err: any) => setErrorMsg(err?.message || 'Failed to generate reports'));
   }, [projectId]);
+
+  if (errorMsg) {
+    return <div className="py-12 text-center text-sm text-[#A02B2D]">{errorMsg}</div>;
+  }
 
   if (!reports) {
     return <div className="py-12 text-center text-sm text-[#6E6F73]">Generating reports...</div>;

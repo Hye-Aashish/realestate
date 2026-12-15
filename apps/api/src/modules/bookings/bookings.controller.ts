@@ -30,22 +30,38 @@ export class BookingsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateBookingDto) {
-    return this.service.updateBooking(id, dto);
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateBookingDto,
+  ) {
+    return this.service.updateBooking(user, id, dto);
   }
 
   @Post(':id/payments')
-  recordPayment(@Param('id') id: string, @Body() dto: RecordPaymentDto) {
-    return this.service.recordPayment(id, dto);
+  recordPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: RecordPaymentDto,
+  ) {
+    return this.service.recordPayment(user, id, dto);
   }
 
   @Post(':id/cancel')
-  cancel(@Param('id') id: string, @Body() dto: CancelBookingDto) {
-    return this.service.cancelBooking(id, dto);
+  cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: CancelBookingDto,
+  ) {
+    return this.service.cancelBooking(user, id, dto);
   }
 
   @Patch('refunds/:refundId')
-  processRefund(@Param('refundId') refundId: string, @Body() body: { referenceNo: string }) {
-    return this.service.processRefund(refundId, body.referenceNo || 'REF-PROCESSED');
+  processRefund(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('refundId') refundId: string,
+    @Body() body: { referenceNo: string },
+  ) {
+    return this.service.processRefund(user, refundId, body.referenceNo || 'REF-PROCESSED');
   }
 }

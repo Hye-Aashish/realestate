@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -19,12 +20,16 @@ import {
 export class ProjectsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private canViewAllProjects(user: AuthenticatedUser) {
+    return (
+      user.roleCode === RoleCode.HEAD_OFFICE ||
+      user.permissions?.includes(PermissionCode.PROJECTS_VIEW_ALL)
+    );
+  }
+
   async listProjects(user: AuthenticatedUser) {
     const where: any = { isActive: true };
-    if (
-      user.roleCode !== RoleCode.HEAD_OFFICE &&
-      !user.permissions?.includes(PermissionCode.PROJECTS_VIEW_ALL)
-    ) {
+    if (!this.canViewAllProjects(user)) {
       where.id = { in: user.siteIds };
     }
 
@@ -52,7 +57,7 @@ export class ProjectsService {
   }
 
   async getProjectDetail(user: AuthenticatedUser, projectId: string) {
-    if (user.roleCode !== RoleCode.HEAD_OFFICE && !user.siteIds.includes(projectId)) {
+    if (!this.canViewAllProjects(user) && !user.siteIds.includes(projectId)) {
       throw new ForbiddenException('Project not assigned to your account');
     }
 
@@ -68,6 +73,11 @@ export class ProjectsService {
           orderBy: { code: 'asc' },
         },
         offers: { orderBy: { createdAt: 'desc' } },
+        constructionUpdates: {
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+        },
+        _count: { select: { leads: true, bookings: true, supportTickets: true } },
       },
     });
     if (!project) throw new NotFoundException('Project not found');
@@ -75,8 +85,12 @@ export class ProjectsService {
   }
 
   async createProject(dto: CreateProjectDto) {
-    const count = await this.prisma.project.count();
-    const code = `SG-SITE-${String(count + 1).padStart(2, '0')}`;
+    const last = await this.prisma.project.findFirst({
+      orderBy: { code: 'desc' },
+      select: { code: true },
+    });
+    const num = last ? Number(last.code.split('-').pop() || '0') : 0;
+    const code = `SG-SITE-${String((Number.isFinite(num) ? num : 0) + 1).padStart(2, '0')}`;
     return this.prisma.project.create({
       data: { ...dto, code },
     });
@@ -86,11 +100,19 @@ export class ProjectsService {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project) throw new NotFoundException('Project not found');
 
+    const towerCode = dto.code.trim().toUpperCase();
+    const existing = await this.prisma.tower.findUnique({
+      where: { projectId_code: { projectId, code: towerCode } },
+    });
+    if (existing) {
+      throw new ConflictException(`Tower code "${towerCode}" already exists in ${project.name}`);
+    }
+
     return this.prisma.tower.create({
       data: {
         projectId,
-        name: dto.name,
-        code: dto.code.toUpperCase(),
+        name: dto.name.trim(),
+        code: towerCode,
         totalFloors: dto.totalFloors,
         unitsPerFloor: dto.unitsPerFloor ?? 4,
       },
@@ -98,6 +120,19 @@ export class ProjectsService {
   }
 
   async createUnit(projectId: string, dto: CreateUnitDto) {
+    const tower = await this.prisma.tower.findUnique({ where: { id: dto.towerId } });
+    if (!tower || tower.projectId !== projectId) {
+      throw new NotFoundException('Tower not found in this project');
+    }
+
+    const unitNumber = dto.unitNumber.trim().toUpperCase();
+    const existing = await this.prisma.unit.findUnique({
+      where: { towerId_unitNumber: { towerId: dto.towerId, unitNumber } },
+    });
+    if (existing) {
+      throw new ConflictException(`Unit ${unitNumber} already exists in ${tower.name}`);
+    }
+
     const floorRise = dto.floorRiseAmount ?? 0;
     const plc = dto.plcAmount ?? 0;
     const gstPercent = dto.gstPercent ?? 5;
@@ -107,7 +142,7 @@ export class ProjectsService {
       data: {
         projectId,
         towerId: dto.towerId,
-        unitNumber: dto.unitNumber,
+        unitNumber,
         floorNumber: dto.floorNumber,
         unitType: dto.unitType,
         carpetAreaSqFt: dto.carpetAreaSqFt,
@@ -129,11 +164,11 @@ export class ProjectsService {
   ) {
     const where: any = {};
     if (filters.projectId) {
-      if (user.roleCode !== RoleCode.HEAD_OFFICE && !user.siteIds.includes(filters.projectId)) {
+      if (!this.canViewAllProjects(user) && !user.siteIds.includes(filters.projectId)) {
         throw new ForbiddenException('Project not assigned to your account');
       }
       where.projectId = filters.projectId;
-    } else if (user.roleCode !== RoleCode.HEAD_OFFICE) {
+    } else if (!this.canViewAllProjects(user)) {
       where.projectId = { in: user.siteIds };
     }
     if (filters.unitType) where.unitType = filters.unitType;

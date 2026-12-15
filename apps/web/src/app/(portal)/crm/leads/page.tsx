@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Plus,
   Search,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { LeadHistoryDrawer } from '@/components/LeadHistoryDrawer';
 import {
   CrossSiteAlertBanner,
@@ -23,21 +25,31 @@ import {
   PIPELINE_STAGE_LABELS,
   PipelineStage,
   LeadPriority,
+  PermissionCode,
 } from '@realestate/shared';
 
-export default function LeadsPage() {
+function LeadsContent() {
+  const searchParams = useSearchParams();
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission(PermissionCode.LEADS_CREATE);
+  const canAssign = hasPermission(PermissionCode.LEADS_ASSIGN);
+  const canImportExport = hasPermission(PermissionCode.LEADS_IMPORT_EXPORT);
+
   const [leads, setLeads] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [sources, setSources] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [stages, setStages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [stage, setStage] = useState('');
-  const [crossSiteOnly, setCrossSiteOnly] = useState(false);
+  const [projectId, setProjectId] = useState(() => searchParams.get('projectId') || '');
+  const [stage, setStage] = useState(() => searchParams.get('stage') || '');
+  const [crossSiteOnly, setCrossSiteOnly] = useState(
+    () => searchParams.get('crossSiteOnly') === 'true',
+  );
 
   // Create Lead Modal
   const [showCreate, setShowCreate] = useState(false);
@@ -67,6 +79,7 @@ export default function LeadsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const qs = new URLSearchParams();
       if (projectId) qs.set('projectId', projectId);
@@ -90,6 +103,8 @@ export default function LeadsPage() {
         setForm((f) => ({ ...f, projectId: projRes[0].id }));
         setImportProjectId(projRes[0].id);
       }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load leads');
     } finally {
       setLoading(false);
     }
@@ -101,82 +116,119 @@ export default function LeadsPage() {
 
   const checkCrossSite = async (phoneVal: string, emailVal: string) => {
     if (!phoneVal && !emailVal) return;
-    const qs = new URLSearchParams();
-    if (phoneVal) qs.set('phone', phoneVal);
-    if (emailVal) qs.set('email', emailVal);
-    const res = await apiFetch<{ found: boolean; customer: CrossSiteCustomerSummary | null }>(
-      `/crm/customers/lookup?${qs.toString()}`,
-    );
-    setLookupResult(res.found ? res.customer : null);
-    if (res.found && res.customer && !form.fullName) {
-      setForm((f) => ({ ...f, fullName: res.customer!.fullName, email: res.customer!.email || f.email }));
+    try {
+      const qs = new URLSearchParams();
+      if (phoneVal) qs.set('phone', phoneVal);
+      if (emailVal) qs.set('email', emailVal);
+      const res = await apiFetch<{ found: boolean; customer: CrossSiteCustomerSummary | null }>(
+        `/crm/customers/lookup?${qs.toString()}`,
+      );
+      setLookupResult(res.found ? res.customer : null);
+      if (res.found && res.customer && !form.fullName) {
+        setForm((f) => ({ ...f, fullName: res.customer!.fullName, email: res.customer!.email || f.email }));
+      }
+    } catch {
+      // ignore lookup error during typing
     }
   };
 
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateFeedback(null);
-    const res = await apiFetch<any>('/crm/leads', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...form,
-        budgetMax: form.budgetMax ? Number(form.budgetMax) : undefined,
-        assignedToId: form.assignedToId || undefined,
-      }),
-    });
+    try {
+      const res = await apiFetch<any>('/crm/leads', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          budgetMax: form.budgetMax ? Number(form.budgetMax) : undefined,
+          assignedToId: form.assignedToId || undefined,
+        }),
+      });
 
-    if (res.duplicateDetected) {
-      setCreateFeedback(res.message);
-      return;
+      if (res.duplicateDetected) {
+        setCreateFeedback(res.message);
+        return;
+      }
+
+      setShowCreate(false);
+      setLookupResult(null);
+      setForm((f) => ({ ...f, fullName: '', phone: '', email: '', notesSummary: '' }));
+      loadData();
+    } catch (err: any) {
+      setCreateFeedback(err?.message || 'Could not save lead');
     }
-
-    setShowCreate(false);
-    setLookupResult(null);
-    setForm((f) => ({ ...f, fullName: '', phone: '', email: '', notesSummary: '' }));
-    loadData();
   };
 
   const handleAssign = async (leadId: string, assignedToId: string) => {
     if (!assignedToId) return;
-    await apiFetch(`/crm/leads/${leadId}/assign`, {
-      method: 'PATCH',
-      body: JSON.stringify({ assignedToId }),
-    });
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/crm/leads/${leadId}/assign`, {
+        method: 'PATCH',
+        body: JSON.stringify({ assignedToId }),
+      });
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not assign lead');
+    }
   };
 
   const handlePriority = async (leadId: string, priority: string) => {
-    await apiFetch(`/crm/leads/${leadId}/priority`, {
-      method: 'PATCH',
-      body: JSON.stringify({ priority }),
-    });
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/crm/leads/${leadId}/priority`, {
+        method: 'PATCH',
+        body: JSON.stringify({ priority }),
+      });
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update priority');
+    }
   };
 
   const handleExportCsv = async () => {
-    const qs = projectId ? `?projectId=${projectId}` : '';
-    const csv = await apiFetch<string>(`/crm/leads/export${qs}`);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `shyam-group-leads-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setErrorMsg('');
+    try {
+      const qs = projectId ? `?projectId=${projectId}` : '';
+      const csv = await apiFetch<string>(`/crm/leads/export${qs}`);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `shyam-group-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'CSV export failed');
+    }
   };
 
   const handleImportCsv = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/crm/leads/import', {
-      method: 'POST',
-      body: JSON.stringify({ projectId: importProjectId, csvText }),
-    });
-    setImportSummary(res);
-    loadData();
+    setErrorMsg('');
+    try {
+      const res = await apiFetch('/crm/leads/import', {
+        method: 'POST',
+        body: JSON.stringify({ projectId: importProjectId, csvText }),
+      });
+      setImportSummary(res);
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'CSV import failed');
+    }
   };
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')} className="p-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -187,34 +239,40 @@ export default function LeadsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setShowImport(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white hover:bg-[#FAF9F6] text-xs font-semibold"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import CSV
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white hover:bg-[#FAF9F6] text-xs font-semibold"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCreateFeedback(null);
-              setLookupResult(null);
-              setShowCreate(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#A02B2D] hover:bg-[#822022] text-white text-xs font-semibold transition"
-          >
-            <Plus className="w-4 h-4" />
-            Add New Lead
-          </button>
+          {canImportExport && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowImport(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white hover:bg-[#FAF9F6] text-xs font-semibold"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Import CSV
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white hover:bg-[#FAF9F6] text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+            </>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateFeedback(null);
+                setLookupResult(null);
+                setShowCreate(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#A02B2D] hover:bg-[#822022] text-white text-xs font-semibold transition"
+            >
+              <Plus className="w-4 h-4" />
+              Add New Lead
+            </button>
+          )}
         </div>
       </div>
 
@@ -373,9 +431,10 @@ export default function LeadsPage() {
                     </td>
                     <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                       <select
+                        disabled={!canAssign}
                         value={lead.assignedTo?.id || ''}
                         onChange={(e) => handleAssign(lead.id, e.target.value)}
-                        className="text-xs border border-[#E6E2DA] rounded-md px-2 py-1.5 bg-white max-w-[160px]"
+                        className="text-xs border border-[#E6E2DA] rounded-md px-2 py-1.5 bg-white max-w-[160px] disabled:opacity-70"
                       >
                         <option value="">Unassigned</option>
                         {employees.map((emp) => (
@@ -659,5 +718,13 @@ export default function LeadsPage() {
         onUpdated={loadData}
       />
     </div>
+  );
+}
+
+export default function LeadsPage() {
+  return (
+    <Suspense fallback={<div className="py-12 text-center text-sm text-[#6E6F73]">Loading leads...</div>}>
+      <LeadsContent />
+    </Suspense>
   );
 }

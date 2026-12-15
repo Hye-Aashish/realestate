@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Shield, Activity, KeyRound, Check, Plus, X } from 'lucide-react';
+import { Shield, Activity, KeyRound, Check, Plus, X, UserCog } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 export default function AdminSecurityPage() {
-  const [rolesData, setRolesData] = useState<{ roles: any[]; permissions: any[] } | null>(null);
+  const [rolesData, setRolesData] = useState<{ roles: any[]; permissions: any[]; users?: any[] } | null>(null);
   const [loginHistory, setLoginHistory] = useState<any[]>([]);
   const [activityLogs, setActivityLogs] = useState<any[]>([]);
-  const [tab, setTab] = useState<'rbac' | 'logins' | 'activity'>('rbac');
+  const [tab, setTab] = useState<'rbac' | 'overrides' | 'logins' | 'activity'>('rbac');
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
+  const [savingOverride, setSavingOverride] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
   const [showCreateRole, setShowCreateRole] = useState(false);
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleDesc, setNewRoleDesc] = useState('');
@@ -33,6 +35,7 @@ export default function AdminSecurityPage() {
   const toggleRolePermission = async (role: any, permCode: string) => {
     if (role.code === 'HEAD_OFFICE') return;
     setSavingRoleId(role.id);
+    setErrorMsg('');
     const has = role.permissionCodes.includes(permCode);
     const nextCodes = has
       ? role.permissionCodes.filter((c: string) => c !== permCode)
@@ -44,30 +47,61 @@ export default function AdminSecurityPage() {
         body: JSON.stringify({ permissionCodes: nextCodes }),
       });
       await loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update role permissions');
     } finally {
       setSavingRoleId(null);
+    }
+  };
+
+  const handleToggleUserOverride = async (userId: string, permissionCode: string, granted: boolean) => {
+    setSavingOverride(`${userId}:${permissionCode}`);
+    setErrorMsg('');
+    try {
+      await apiFetch(`/security/users/${userId}/permission-override`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissionCode, granted }),
+      });
+      await loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update user override');
+    } finally {
+      setSavingOverride(null);
     }
   };
 
   const handleCreateRole = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRoleName.trim()) return;
-    await apiFetch('/security/roles', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: newRoleName.trim(),
-        description: newRoleDesc.trim() || undefined,
-        permissionCodes: newRolePerms,
-      }),
-    });
-    setShowCreateRole(false);
-    setNewRoleName('');
-    setNewRoleDesc('');
-    await loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch('/security/roles', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newRoleName.trim(),
+          description: newRoleDesc.trim() || undefined,
+          permissionCodes: newRolePerms,
+        }),
+      });
+      setShowCreateRole(false);
+      setNewRoleName('');
+      setNewRoleDesc('');
+      await loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to create custom role');
+    }
   };
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Security, RBAC & Audit Activity</h1>
@@ -93,6 +127,15 @@ export default function AdminSecurityPage() {
           }`}
         >
           <Shield className="w-3.5 h-3.5" /> Roles & Permissions
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('overrides')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold ${
+            tab === 'overrides' ? 'bg-[#A02B2D] text-white' : 'bg-white border border-[#E6E2DA]'
+          }`}
+        >
+          <UserCog className="w-3.5 h-3.5" /> User Overrides
         </button>
         <button
           type="button"
@@ -152,6 +195,57 @@ export default function AdminSecurityPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === 'overrides' && rolesData && (
+        <div className="grid md:grid-cols-2 gap-4">
+          {(rolesData.users || [])
+            .filter((u) => u.roleCode !== 'HEAD_OFFICE')
+            .map((u) => {
+              const rolePerms =
+                rolesData.roles.find((r) => r.code === u.roleCode)?.permissionCodes || [];
+              return (
+                <div key={u.id} className="card-surface rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#EFECE6] pb-3">
+                    <div>
+                      <h2 className="text-base font-semibold">{u.fullName}</h2>
+                      <div className="text-xs text-[#6E6F73]">
+                        {u.roleName} • <span className="font-mono">{u.employeeCode}</span>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-[#FAF9F6] border border-[#E6E2DA] text-xs font-semibold">
+                      {u.overrides?.length || 0} Override(s)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {rolesData.permissions.map((perm) => {
+                      const ov = u.overrides?.find((o: any) => o.permissionCode === perm.code);
+                      const effective = ov ? ov.granted : rolePerms.includes(perm.code);
+                      return (
+                        <button
+                          key={perm.id}
+                          type="button"
+                          disabled={savingOverride === `${u.id}:${perm.code}`}
+                          onClick={() => handleToggleUserOverride(u.id, perm.code, !effective)}
+                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left text-[11px] font-mono transition ${
+                            effective
+                              ? 'bg-[#EEF7F2] border-[#BBDCCB] text-[#1E6B4B] font-semibold'
+                              : 'bg-[#FAF9F6] border-[#E6E2DA] text-[#6E6F73]'
+                          } hover:border-[#A02B2D]`}
+                        >
+                          <span className="truncate">
+                            {perm.code}
+                            {ov ? (ov.granted ? ' (+)' : ' (-)') : ''}
+                          </span>
+                          {effective && <Check className="w-3 h-3 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
         </div>
       )}
 

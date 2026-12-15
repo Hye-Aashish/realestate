@@ -1,27 +1,35 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Plus, Receipt, X, CheckCircle2, Ban, IndianRupee } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatCurrencyINR } from '@realestate/shared';
 
-export default function BookingsPage() {
+function BookingsContent() {
+  const searchParams = useSearchParams();
+  const initialProjectId = searchParams.get('projectId') || '';
+  const initialUnitId = searchParams.get('unitId') || '';
+
   const [bookings, setBookings] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
   const [availableUnits, setAvailableUnits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(initialProjectId);
   const [statusFilter, setStatusFilter] = useState('');
 
   // Create Booking Modal
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(() => Boolean(initialUnitId));
   const [bookForm, setBookForm] = useState({
     leadId: '',
     customerId: '',
-    projectId: '',
-    unitId: '',
+    projectId: initialProjectId,
+    unitId: initialUnitId,
     totalDealAmount: 0,
     bookingAmount: 300000,
     paymentMode: 'NEFT',
@@ -46,22 +54,30 @@ export default function BookingsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const qs = new URLSearchParams();
       if (projectId) qs.set('projectId', projectId);
       if (statusFilter) qs.set('status', statusFilter);
 
-      const [bkRes, projRes, leadsRes] = await Promise.all([
+      const [bkRes, projRes, leadsRes, custRes] = await Promise.all([
         apiFetch<any[]>(`/bookings?${qs.toString()}`),
         apiFetch<any[]>('/projects'),
         apiFetch<any[]>('/crm/leads'),
+        apiFetch<any[]>('/crm/customers').catch(() => []),
       ]);
       setBookings(bkRes);
       setProjects(projRes);
       setLeads(leadsRes);
+      setCustomers(custRes);
       if (projRes.length > 0 && !bookForm.projectId) {
         setBookForm((f) => ({ ...f, projectId: projRes[0].id }));
       }
+      if (custRes.length > 0 && !bookForm.customerId) {
+        setBookForm((f) => ({ ...f, customerId: custRes[0].id }));
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load bookings');
     } finally {
       setLoading(false);
     }
@@ -77,11 +93,14 @@ export default function BookingsPage() {
       .then((units) => {
         setAvailableUnits(units);
         if (units.length > 0) {
-          setBookForm((f) => ({
-            ...f,
-            unitId: units[0].id,
-            totalDealAmount: Math.round(units[0].totalPrice),
-          }));
+          setBookForm((f) => {
+            const matched = units.find((u) => u.id === f.unitId) || units[0];
+            return {
+              ...f,
+              unitId: matched.id,
+              totalDealAmount: Math.round(matched.totalPrice),
+            };
+          });
         } else {
           setBookForm((f) => ({ ...f, unitId: '', totalDealAmount: 0 }));
         }
@@ -90,6 +109,10 @@ export default function BookingsPage() {
   }, [bookForm.projectId]);
 
   const handleSelectLead = (leadId: string) => {
+    if (!leadId) {
+      setBookForm((f) => ({ ...f, leadId: '' }));
+      return;
+    }
     const found = leads.find((l) => l.id === leadId);
     if (found) {
       setBookForm((f) => ({
@@ -103,66 +126,99 @@ export default function BookingsPage() {
 
   const handleCreateBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/bookings', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...bookForm,
-        leadId: bookForm.leadId || undefined,
-        totalDealAmount: Number(bookForm.totalDealAmount),
-        bookingAmount: Number(bookForm.bookingAmount),
-      }),
-    });
-    setShowCreate(false);
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch('/bookings', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...bookForm,
+          leadId: bookForm.leadId || undefined,
+          totalDealAmount: Number(bookForm.totalDealAmount),
+          bookingAmount: Number(bookForm.bookingAmount),
+        }),
+      });
+      setShowCreate(false);
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create booking');
+    }
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payTarget) return;
-    await apiFetch(`/bookings/${payTarget.id}/payments`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...payForm,
-        amount: Number(payForm.amount),
-      }),
-    });
-    setPayTarget(null);
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/bookings/${payTarget.id}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payForm,
+          amount: Number(payForm.amount),
+        }),
+      });
+      setPayTarget(null);
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not record payment');
+    }
   };
 
   const handleUpdateChecklist = async (bk: any, patch: any) => {
-    await apiFetch(`/bookings/${bk.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    });
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/bookings/${bk.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update booking checklist');
+    }
   };
 
   const handleCancelBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cancelTarget) return;
-    await apiFetch(`/bookings/${cancelTarget.id}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify({
-        cancellationReason: cancelReason,
-        deductionAmount: Number(deduction),
-      }),
-    });
-    setCancelTarget(null);
-    setCancelReason('');
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/bookings/${cancelTarget.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({
+          cancellationReason: cancelReason,
+          deductionAmount: Number(deduction),
+        }),
+      });
+      setCancelTarget(null);
+      setCancelReason('');
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not cancel booking');
+    }
   };
 
   const handleProcessRefund = async (refundId: string) => {
-    await apiFetch(`/bookings/refunds/${refundId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ referenceNo: `REF-${Date.now().toString().slice(-6)}` }),
-    });
-    loadData();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/bookings/refunds/${refundId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ referenceNo: `REF-${Date.now().toString().slice(-6)}` }),
+      });
+      loadData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not process refund');
+    }
   };
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D] flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#1D1E22]">Bookings, Payments & Refunds</h1>
@@ -233,11 +289,19 @@ export default function BookingsPage() {
                       <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#A02B2D] text-white font-semibold">
                         {bk.bookingCode}
                       </span>
-                      <h2 className="text-lg font-semibold text-[#1D1E22]">{bk.customer.fullName}</h2>
+                      <Link
+                        href={`/crm/customers/${bk.customer.id}`}
+                        className="text-lg font-semibold text-[#A02B2D] hover:underline"
+                      >
+                        {bk.customer.fullName}
+                      </Link>
                       <span className="font-mono text-xs text-[#6E6F73]">{bk.customer.customerCode}</span>
                     </div>
                     <p className="text-sm text-[#6E6F73] mt-1">
-                      <strong>{bk.project.name}</strong> • {bk.unit.tower?.name} • Unit{' '}
+                      <Link href={`/projects/${bk.project.id}`} className="font-semibold text-[#1D1E22] hover:underline">
+                        {bk.project.name}
+                      </Link>{' '}
+                      • {bk.unit.tower?.name} • Unit{' '}
                       <strong className="font-mono text-[#1D1E22]">{bk.unit.unitNumber}</strong> ({bk.unit.unitType})
                     </p>
                   </div>
@@ -407,20 +471,41 @@ export default function BookingsPage() {
             </div>
 
             <form onSubmit={handleCreateBooking} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold mb-1">Select Customer Lead *</label>
-                <select
-                  required
-                  value={bookForm.leadId}
-                  onChange={(e) => handleSelectLead(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA] bg-white"
-                >
-                  {leads.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.customer.fullName} ({l.customer.primaryPhone}) — {l.project.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Customer *</label>
+                  <select
+                    required
+                    value={bookForm.customerId}
+                    onChange={(e) => setBookForm({ ...bookForm, customerId: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA] bg-white"
+                  >
+                    {(customers.length > 0
+                      ? customers
+                      : Array.from(new Map(leads.map((l) => [l.customer.id, l.customer])).values())
+                    ).map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.primaryPhone})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Link CRM Lead (Optional)</label>
+                  <select
+                    value={bookForm.leadId}
+                    onChange={(e) => handleSelectLead(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-lg border border-[#E6E2DA] bg-white"
+                  >
+                    <option value="">Direct / No Lead Link</option>
+                    {leads.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.customer.fullName} — {l.project.name} ({l.leadCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -645,5 +730,13 @@ export default function BookingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function BookingsPage() {
+  return (
+    <Suspense fallback={<div className="py-12 text-center text-sm text-[#6E6F73]">Loading bookings...</div>}>
+      <BookingsContent />
+    </Suspense>
   );
 }

@@ -13,6 +13,10 @@ import {
   FileText,
   UserCheck,
   Building2,
+  Receipt,
+  LifeBuoy,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatCurrencyINR, PIPELINE_STAGE_LABELS, PipelineStage } from '@realestate/shared';
@@ -28,15 +32,19 @@ export default function Customer360Page() {
   const [outcome, setOutcome] = useState('CONNECTED');
   const [followUpAt, setFollowUpAt] = useState('');
   const [followUpNotes, setFollowUpNotes] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const load360 = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiFetch<any>(`/crm/customers/${params.id}/360`);
       setData(res);
       if (res.leads?.length > 0 && !selectedLeadId) {
         setSelectedLeadId(res.leads[0].id);
       }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to load Customer 360 profile');
     } finally {
       setLoading(false);
     }
@@ -49,29 +57,52 @@ export default function Customer360Page() {
   const handleLogInteraction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLeadId || !summary.trim()) return;
-    await apiFetch(`/crm/leads/${selectedLeadId}/interactions`, {
-      method: 'POST',
-      body: JSON.stringify({ channel, outcome, summary }),
-    });
-    setSummary('');
-    load360();
+    setErrorMsg('');
+    try {
+      await apiFetch(`/crm/leads/${selectedLeadId}/interactions`, {
+        method: 'POST',
+        body: JSON.stringify({ channel, outcome, summary }),
+      });
+      setSummary('');
+      load360();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not log interaction');
+    }
   };
 
   const handleScheduleFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLeadId || !followUpAt) return;
-    await apiFetch('/pipeline/follow-ups', {
-      method: 'POST',
-      body: JSON.stringify({
-        leadId: selectedLeadId,
-        scheduledAt: new Date(followUpAt).toISOString(),
-        channel,
-        notes: followUpNotes,
-      }),
-    });
-    setFollowUpAt('');
-    setFollowUpNotes('');
-    load360();
+    setErrorMsg('');
+    try {
+      await apiFetch('/pipeline/follow-ups', {
+        method: 'POST',
+        body: JSON.stringify({
+          leadId: selectedLeadId,
+          scheduledAt: new Date(followUpAt).toISOString(),
+          channel,
+          notes: followUpNotes,
+        }),
+      });
+      setFollowUpAt('');
+      setFollowUpNotes('');
+      load360();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not schedule follow-up');
+    }
+  };
+
+  const handleCompleteFollowUp = async (followUpId: string) => {
+    setErrorMsg('');
+    try {
+      await apiFetch(`/pipeline/follow-ups/${followUpId}/complete`, {
+        method: 'PATCH',
+        body: JSON.stringify({ outcome: 'Completed from Customer 360°' }),
+      });
+      load360();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not complete follow-up');
+    }
   };
 
   if (loading) {
@@ -84,6 +115,11 @@ export default function Customer360Page() {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-medium text-[#A02B2D]">
+          {errorMsg}
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <Link
           href="/crm/leads"
@@ -146,7 +182,12 @@ export default function Customer360Page() {
                 <div key={l.id} className="p-3.5 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-semibold text-sm">{l.project.name}</span>
+                      <Link
+                        href={`/projects/${l.project.id}`}
+                        className="font-semibold text-sm text-[#A02B2D] hover:underline"
+                      >
+                        {l.project.name}
+                      </Link>
                       <span className="ml-2 font-mono text-xs text-[#6E6F73]">{l.leadCode}</span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FBF2F2] text-[#A02B2D]">
@@ -202,6 +243,72 @@ export default function Customer360Page() {
                         {v.discussionSummary}
                       </p>
                     )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Bookings & Payments for Customer */}
+          <div className="card-surface rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#1E6B4B]" />
+                Unit Bookings & Payments ({data.bookings?.length || 0})
+              </h2>
+              <Link href="/bookings" className="text-xs font-semibold text-[#A02B2D] hover:underline">
+                Open Bookings →
+              </Link>
+            </div>
+            {!data.bookings || data.bookings.length === 0 ? (
+              <p className="text-xs text-[#6E6F73]">No flat bookings recorded for this customer yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {data.bookings.map((b: any) => (
+                  <div key={b.id} className="p-3.5 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                      <span>
+                        <span className="font-mono text-[#A02B2D] mr-2">{b.bookingCode}</span>
+                        {b.project?.name} • {b.unit?.tower?.name} {b.unit?.unitNumber} ({b.unit?.unitType})
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#EEF7F2] text-[#1E6B4B]">{b.status}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-4 text-[#6E6F73] tabular-nums">
+                      <span>Deal: {formatCurrencyINR(b.totalDealAmount)}</span>
+                      <span className="text-[#1E6B4B] font-semibold">Paid: {formatCurrencyINR(b.paidAmount)}</span>
+                      <span>Agreement: {b.agreementStatus}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Support Tickets for Customer */}
+          <div className="card-surface rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <LifeBuoy className="w-4 h-4 text-[#A02B2D]" />
+                Support Tickets ({data.supportTickets?.length || 0})
+              </h2>
+              <Link href="/support" className="text-xs font-semibold text-[#A02B2D] hover:underline">
+                Helpdesk →
+              </Link>
+            </div>
+            {!data.supportTickets || data.supportTickets.length === 0 ? (
+              <p className="text-xs text-[#6E6F73]">No support tickets raised by this customer.</p>
+            ) : (
+              <div className="space-y-2">
+                {data.supportTickets.map((t: any) => (
+                  <div key={t.id} className="p-3 rounded-lg border border-[#E6E2DA] text-xs space-y-1">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>
+                        <span className="font-mono text-[#6E6F73] mr-2">{t.ticketCode}</span>
+                        {t.subject}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#FDF6EA] text-[#9F5D14]">{t.status}</span>
+                    </div>
+                    <div className="text-[#6E6F73]">{t.project?.name} • {t.priority}</div>
                   </div>
                 ))}
               </div>
@@ -280,6 +387,40 @@ export default function Customer360Page() {
                 Schedule Follow-up
               </button>
             </form>
+
+            {data.followUps?.length > 0 && (
+              <div className="pt-3 border-t border-[#EFECE6] space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6F73]">
+                  Follow-ups ({data.followUps.length})
+                </div>
+                {data.followUps.map((f: any) => (
+                  <div
+                    key={f.id}
+                    className="p-2.5 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold flex items-center gap-1.5">
+                        <Clock className="w-3 h-3 text-[#B06D19]" />
+                        <span>{new Date(f.scheduledAt).toLocaleString('en-IN')}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#E6E2DA]">
+                          {f.status}
+                        </span>
+                      </div>
+                      {f.notes && <div className="text-[#4B4B4D] mt-0.5 truncate">{f.notes}</div>}
+                    </div>
+                    {(f.status === 'PENDING' || f.status === 'MISSED') && (
+                      <button
+                        type="button"
+                        onClick={() => handleCompleteFollowUp(f.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-primary font-semibold shrink-0"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Done
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="card-surface rounded-xl p-5 space-y-4">
