@@ -161,6 +161,7 @@ export class SecurityLogsService {
   }
 
   async getLoginHistory(user: AuthenticatedUser, limit = 50) {
+    if (user.roleCode !== RoleCode.HEAD_OFFICE && !isValidObjectId(user.userId)) return [];
     const where: any =
       user.roleCode === RoleCode.HEAD_OFFICE ? {} : { userId: toObjectId(user.userId) };
 
@@ -193,6 +194,7 @@ export class SecurityLogsService {
     const where: any = {};
     if (entityType) where.entityType = entityType;
     if (user.roleCode !== RoleCode.HEAD_OFFICE) {
+      if (!isValidObjectId(user.userId)) return [];
       where.$or = [
         { userId: toObjectId(user.userId) },
         { projectId: { $in: user.siteIds } },

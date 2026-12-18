@@ -148,3 +148,8 @@ export class CreateTaskDto {
   @IsString()
   priority?: string;
 }
+
+export class UpdateTaskStatusDto {
+  @IsString()
+  status!: string;
+}

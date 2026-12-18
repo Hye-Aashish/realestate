@@ -65,6 +65,7 @@ export class EmployeesService {
   }
 
   async listEmployees(user: AuthenticatedUser, projectId?: string) {
+    if (projectId && !isValidObjectId(projectId)) return [];
     const filterSiteIds = projectId
       ? [toObjectId(projectId)]
       : user.roleCode !== RoleCode.HEAD_OFFICE
@@ -353,6 +354,9 @@ export class EmployeesService {
   // ==================== TARGETS & PERFORMANCE ====================
 
   async upsertTarget(dto: UpsertTargetDto) {
+    if (!isValidObjectId(dto.userId)) {
+      throw new BadRequestException('Invalid employee userId');
+    }
     const userObjId = toObjectId(dto.userId);
     const projObjId = isValidObjectId(dto.projectId) ? toObjectId(dto.projectId!) : null;
 

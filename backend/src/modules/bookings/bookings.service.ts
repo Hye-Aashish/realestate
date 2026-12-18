@@ -102,7 +102,12 @@ export class BookingsService {
     const [customers, projects, units, towers, users] = await Promise.all([
       this.customerModel.find().select('customerCode fullName primaryPhone').lean(),
       this.projectModel.find().select('code name city').lean(),
-      this.unitModel.find().select('unitNumber unitType floorNumber towerId').lean(),
+      this.unitModel
+        .find()
+        .select(
+          'unitNumber unitType floorNumber towerId clientAgreementDone withoutPossessionAgreementDone',
+        )
+        .lean(),
       this.towerModel.find().select('name').lean(),
       this.userModel.find().select('fullName employeeCode').lean(),
     ]);
@@ -118,19 +123,26 @@ export class BookingsService {
           unitNumber: u.unitNumber,
           unitType: u.unitType,
           floorNumber: u.floorNumber,
+          clientAgreementDone: Boolean((u as any).clientAgreementDone),
+          withoutPossessionAgreementDone: Boolean((u as any).withoutPossessionAgreementDone),
           tower: towerMap.get(strId(u.towerId)) || null,
         },
       ]),
     );
     const userMap = new Map(users.map((u) => [strId(u._id), normalizeDoc(u)]));
 
-    return bookings.map((b) => ({
-      ...this.sanitizeBooking(b),
-      customer: custMap.get(strId(b.customerId)) || null,
-      project: projMap.get(strId(b.projectId)) || null,
-      unit: unitMap.get(strId(b.unitId)) || null,
-      executive: b.executiveId ? userMap.get(strId(b.executiveId)) || null : null,
-    }));
+    return bookings.map((b) => {
+      const unitObj = unitMap.get(strId(b.unitId)) || null;
+      return {
+        ...this.sanitizeBooking(b),
+        clientAgreementDone: unitObj?.clientAgreementDone ?? false,
+        withoutPossessionAgreementDone: unitObj?.withoutPossessionAgreementDone ?? false,
+        customer: custMap.get(strId(b.customerId)) || null,
+        project: projMap.get(strId(b.projectId)) || null,
+        unit: unitObj,
+        executive: b.executiveId ? userMap.get(strId(b.executiveId)) || null : null,
+      };
+    });
   }
 
   async createBooking(user: AuthenticatedUser, dto: CreateBookingDto) {
@@ -145,7 +157,7 @@ export class BookingsService {
     if (!unit || strId(unit.projectId) !== dto.projectId) {
       throw new NotFoundException('Unit not found in selected project');
     }
-    if (![UnitStatus.AVAILABLE, UnitStatus.RESERVED].includes(unit.status as UnitStatus)) {
+    if (unit.status !== UnitStatus.AVAILABLE) {
       throw new BadRequestException(
         `Unit ${unit.unitNumber} is currently ${unit.status} and cannot be booked`,
       );
@@ -170,7 +182,14 @@ export class BookingsService {
 
     await this.unitModel.updateOne(
       { _id: unit._id },
-      { $set: { status: UnitStatus.BOOKED, reservedForLeadId: null, reservedUntil: null } },
+      {
+        $set: {
+          status: UnitStatus.BOOKED,
+          buyerCustomerId: toObjectId(dto.customerId),
+          reservedForLeadId: null,
+          reservedUntil: null,
+        },
+      },
     );
 
     if (dto.leadId && isValidObjectId(dto.leadId)) {
@@ -209,8 +228,34 @@ export class BookingsService {
     if (!existing) throw new NotFoundException('Booking not found');
     this.assertProjectAccess(user, strId(existing.projectId));
 
-    const updated = await this.bookingModel
-      .findByIdAndUpdate(id, { $set: dto }, { new: true })
+    const { clientAgreementDone, withoutPossessionAgreementDone, ...bookingPatch } = dto;
+    const updated =
+      Object.keys(bookingPatch).length > 0
+        ? await this.bookingModel
+            .findByIdAndUpdate(id, { $set: bookingPatch }, { new: true })
+            .lean()
+        : existing;
+
+    if (
+      clientAgreementDone !== undefined ||
+      withoutPossessionAgreementDone !== undefined
+    ) {
+      await this.unitModel.updateOne(
+        { _id: existing.unitId },
+        {
+          $set: {
+            ...(clientAgreementDone !== undefined ? { clientAgreementDone } : {}),
+            ...(withoutPossessionAgreementDone !== undefined
+              ? { withoutPossessionAgreementDone }
+              : {}),
+          },
+        },
+      );
+    }
+
+    const updatedUnit = await this.unitModel
+      .findById(existing.unitId)
+      .select('clientAgreementDone withoutPossessionAgreementDone')
       .lean();
 
     if (dto.status === 'COMPLETED' || dto.agreementStatus === 'REGISTERED') {
@@ -236,7 +281,13 @@ export class BookingsService {
       }
     }
 
-    return this.sanitizeBooking(updated);
+    return {
+      ...this.sanitizeBooking(updated),
+      clientAgreementDone: Boolean((updatedUnit as any)?.clientAgreementDone),
+      withoutPossessionAgreementDone: Boolean(
+        (updatedUnit as any)?.withoutPossessionAgreementDone,
+      ),
+    };
   }
 
   async cancelBooking(user: AuthenticatedUser, bookingId: string, dto: CancelBookingDto) {
@@ -265,7 +316,7 @@ export class BookingsService {
 
     await this.unitModel.updateOne(
       { _id: booking.unitId },
-      { $set: { status: UnitStatus.AVAILABLE } },
+      { $set: { status: UnitStatus.AVAILABLE, buyerCustomerId: null } },
     );
 
     if (booking.leadId) {

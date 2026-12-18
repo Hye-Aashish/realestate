@@ -177,17 +177,25 @@ export default function SupportHelpdeskPage() {
                       )}
                     </div>
                     <div className="text-xs text-[#6E6F73] mt-1">
-                      <Link
-                        href={`/crm/customers/${t.customer.id}`}
-                        className="font-semibold text-[#A02B2D] hover:underline"
-                      >
-                        {t.customer.fullName}
-                      </Link>{' '}
-                      ({t.customer.primaryPhone}) •{' '}
-                      <Link href={`/projects/${t.project.id}`} className="hover:underline">
-                        {t.project.name}
-                      </Link>{' '}
-                      • {t.category.replace('_', ' ')}
+                      {t.customer ? (
+                        <Link
+                          href={`/crm/customers/${t.customer.id}`}
+                          className="font-semibold text-[#A02B2D] hover:underline"
+                        >
+                          {t.customer.fullName}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold">Customer</span>
+                      )}{' '}
+                      ({t.customer?.primaryPhone || '-'}) •{' '}
+                      {t.project ? (
+                        <Link href={`/projects/${t.project.id}`} className="hover:underline">
+                          {t.project.name}
+                        </Link>
+                      ) : (
+                        <span>Site</span>
+                      )}{' '}
+                      • {(t.category || 'GENERAL').replace('_', ' ')}
                     </div>
                   </div>
 

@@ -16,7 +16,7 @@ import {
   Send,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR } from '@/shared';
+import { formatCurrencyINR, LEAD_PRIORITY_LABELS } from '@/shared';
 
 export function LeadHistoryDrawer({
   leadId,
@@ -172,9 +172,9 @@ export function LeadHistoryDrawer({
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#E6E2DA]">
-                  <div className="text-[#6E6F73]">Stage / Priority</div>
+                  <div className="text-[#6E6F73]">Stage / Interest</div>
                   <div className="font-semibold mt-0.5 text-[#A02B2D]">
-                    {lead.stage} • {lead.priority}
+                    {lead.stage} • {LEAD_PRIORITY_LABELS[lead.priority] || lead.priority}
                   </div>
                 </div>
               </div>

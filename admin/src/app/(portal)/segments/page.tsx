@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Filter, Download, Eye, Users } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR, LeadPriority } from '@/shared';
+import { formatCurrencyINR, LEAD_PRIORITY_LABELS, LeadPriority } from '@/shared';
 
 export default function SegmentsPage() {
   const [projects, setProjects] = useState<any[]>([]);
@@ -151,12 +151,15 @@ export default function SegmentsPage() {
             onChange={(e) => setFilters({ ...filters, unitType: e.target.value })}
             className="min-h-[42px] px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
           >
-            <option value="">All Flat Types</option>
+            <option value="">All Property / Unit Types</option>
             <option value="1BHK">1BHK</option>
             <option value="2BHK">2BHK</option>
             <option value="3BHK">3BHK</option>
             <option value="4BHK">4BHK</option>
+            <option value="PENTHOUSE">Penthouse</option>
             <option value="COMMERCIAL">Commercial</option>
+            <option value="PLOT">Plot</option>
+            <option value="INDUSTRIAL">Industrial</option>
           </select>
 
           <select
@@ -177,10 +180,10 @@ export default function SegmentsPage() {
             onChange={(e) => setFilters({ ...filters, priority: e.target.value })}
             className="min-h-[42px] px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white"
           >
-            <option value="">All Priorities</option>
+            <option value="">All Interest Statuses</option>
             {Object.values(LeadPriority).map((p) => (
               <option key={p} value={p}>
-                {p}
+                {LEAD_PRIORITY_LABELS[p] || p}
               </option>
             ))}
           </select>
@@ -276,7 +279,7 @@ export default function SegmentsPage() {
                 <th className="py-3 px-4">Buyer</th>
                 <th className="py-3 px-4">Project & Config</th>
                 <th className="py-3 px-4">Budget</th>
-                <th className="py-3 px-4">Stage & Priority</th>
+                <th className="py-3 px-4">Stage &amp; Interest</th>
                 <th className="py-3 px-4 text-right">Profile</th>
               </tr>
             </thead>
@@ -315,7 +318,9 @@ export default function SegmentsPage() {
                       <span className="px-2 py-0.5 rounded bg-[#FBF2F2] text-[#A02B2D] font-semibold">
                         {stages.find((s) => s.code === r.stage)?.name || r.stage}
                       </span>{' '}
-                      <span className="text-[#6E6F73]">• {r.priority}</span>
+                      <span className="text-[#6E6F73]">
+                        • {LEAD_PRIORITY_LABELS[r.priority] || r.priority}
+                      </span>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <Link

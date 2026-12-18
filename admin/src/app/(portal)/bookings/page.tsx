@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Plus, Receipt, X, CheckCircle2, Ban } from 'lucide-react';
+import { Plus, Receipt, X, CheckCircle2, Ban, Search } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 function BookingsContent() {
@@ -21,6 +21,7 @@ function BookingsContent() {
 
   const [projectId, setProjectId] = useState(initialProjectId);
   const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Create Booking Modal
   const [showCreate, setShowCreate] = useState(() => Boolean(initialUnitId));
@@ -32,12 +33,17 @@ function BookingsContent() {
     notes: '',
   });
 
+  // Per-card draft edits (batch save without reloading page on every click)
+  const [drafts, setDrafts] = useState<Record<string, Record<string, any>>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+
   // Cancel Modal
   const [cancelTarget, setCancelTarget] = useState<any>(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setErrorMsg('');
     try {
       const qs = new URLSearchParams();
@@ -123,16 +129,48 @@ function BookingsContent() {
     }
   };
 
-  const handleUpdateChecklist = async (bk: any, patch: any) => {
+  const setDraftField = (bk: any, key: string, value: any) => {
+    setSavedId((prev) => (prev === bk.id ? null : prev));
+    setDrafts((prev) => {
+      const current = { ...(prev[bk.id] || {}) };
+      if (bk[key] === value) {
+        delete current[key];
+      } else {
+        current[key] = value;
+      }
+      if (Object.keys(current).length === 0) {
+        const next = { ...prev };
+        delete next[bk.id];
+        return next;
+      }
+      return { ...prev, [bk.id]: current };
+    });
+  };
+
+  const handleSaveBookingChanges = async (bk: any, extraPatch?: Record<string, any>) => {
+    const patch = { ...(drafts[bk.id] || {}), ...(extraPatch || {}) };
+    if (Object.keys(patch).length === 0) return;
     setErrorMsg('');
+    setSavingId(bk.id);
     try {
-      await apiFetch(`/bookings/${bk.id}`, {
+      const updated = await apiFetch<any>(`/bookings/${bk.id}`, {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      loadData();
+      setBookings((prev) =>
+        prev.map((item) => (item.id === bk.id ? { ...item, ...updated } : item)),
+      );
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[bk.id];
+        return next;
+      });
+      setSavedId(bk.id);
+      setTimeout(() => setSavedId((prev) => (prev === bk.id ? null : prev)), 2500);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not update booking checklist');
+      setErrorMsg(err?.message || 'Could not update booking');
+    } finally {
+      setSavingId(null);
     }
   };
 
@@ -155,6 +193,18 @@ function BookingsContent() {
     }
   };
 
+  const visibleBookings = bookings.filter((bk) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (bk.bookingCode || '').toLowerCase().includes(q) ||
+      (bk.customer?.fullName || '').toLowerCase().includes(q) ||
+      (bk.customer?.primaryPhone || '').toLowerCase().includes(q) ||
+      (bk.project?.name || '').toLowerCase().includes(q) ||
+      (bk.unit?.unitNumber || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-6">
       {errorMsg && (
@@ -168,9 +218,11 @@ function BookingsContent() {
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#1D1E22]">Bookings & Allotments</h1>
+          <h1 className="text-2xl font-semibold text-[#1D1E22]">
+            Bookings &amp; Allotments ({visibleBookings.length})
+          </h1>
           <p className="text-sm text-[#6E6F73] mt-0.5">
-            Allocate flats to buyers, verify KYC & agreements, issue allotment letters, or manage cancellations.
+            Allocate flats &amp; plots to buyers, verify KYC &amp; agreements, issue allotment letters, or manage cancellations.
           </p>
         </div>
 
@@ -191,6 +243,17 @@ function BookingsContent() {
 
       {/* Filters */}
       <div className="card-surface rounded-xl p-4 flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 text-[#6E6F73] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search booking code, customer, phone, unit, or site..."
+            className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-lg border border-[#E6E2DA] bg-white text-sm outline-none focus:border-[#A02B2D]"
+          />
+        </div>
+
         <select
           value={projectId}
           onChange={(e) => setProjectId(e.target.value)}
@@ -219,13 +282,18 @@ function BookingsContent() {
       {/* Bookings Cards */}
       {loading ? (
         <div className="py-12 text-center text-sm text-[#6E6F73]">Loading bookings...</div>
-      ) : bookings.length === 0 ? (
+      ) : visibleBookings.length === 0 ? (
         <div className="card-surface rounded-xl p-10 text-center text-sm text-[#6E6F73]">
           No bookings match your filters. Click <strong>New Flat Booking</strong> to allocate an available unit.
         </div>
       ) : (
         <div className="space-y-4">
-          {bookings.map((bk) => (
+          {visibleBookings.map((bk) => {
+            const cardDraft = drafts[bk.id] || {};
+            const hasChanges = Object.keys(cardDraft).length > 0;
+            const effective = { ...bk, ...cardDraft };
+
+            return (
             <div key={bk.id} className="card-surface rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFECE6] pb-3.5">
                 <div>
@@ -233,18 +301,28 @@ function BookingsContent() {
                     <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#A02B2D] text-white font-semibold">
                       {bk.bookingCode}
                     </span>
-                    <Link
-                      href={`/crm/customers/${bk.customer.id}`}
-                      className="text-lg font-semibold text-[#A02B2D] hover:underline"
-                    >
-                      {bk.customer.fullName}
-                    </Link>
-                    <span className="font-mono text-xs text-[#6E6F73]">{bk.customer.customerCode}</span>
+                    {bk.customer ? (
+                      <>
+                        <Link
+                          href={`/crm/customers/${bk.customer.id}`}
+                          className="text-lg font-semibold text-[#A02B2D] hover:underline"
+                        >
+                          {bk.customer.fullName}
+                        </Link>
+                        <span className="font-mono text-xs text-[#6E6F73]">{bk.customer.customerCode}</span>
+                      </>
+                    ) : (
+                      <span className="text-lg font-semibold text-[#1D1E22]">Unassigned Buyer</span>
+                    )}
                   </div>
                   <p className="text-sm text-[#6E6F73] mt-1">
-                    <Link href={`/projects/${bk.project.id}`} className="font-semibold text-[#1D1E22] hover:underline">
-                      {bk.project.name}
-                    </Link>{' '}
+                    {bk.project ? (
+                      <Link href={`/projects/${bk.project.id}`} className="font-semibold text-[#1D1E22] hover:underline">
+                        {bk.project.name}
+                      </Link>
+                    ) : (
+                      <span className="font-semibold text-[#1D1E22]">Project</span>
+                    )}{' '}
                     • {bk.unit?.tower?.name} • Unit{' '}
                     <strong className="font-mono text-[#1D1E22]">{bk.unit?.unitNumber}</strong> ({bk.unit?.unitType})
                   </p>
@@ -265,8 +343,8 @@ function BookingsContent() {
 
                   <select
                     disabled={bk.status === 'CANCELLED'}
-                    value={bk.agreementStatus}
-                    onChange={(e) => handleUpdateChecklist(bk, { agreementStatus: e.target.value })}
+                    value={effective.agreementStatus}
+                    onChange={(e) => setDraftField(bk, 'agreementStatus', e.target.value)}
                     className="px-2.5 py-1.5 rounded-lg border border-[#E6E2DA] bg-white text-xs font-semibold"
                   >
                     <option value="DRAFT">Agreement: Draft</option>
@@ -295,7 +373,7 @@ function BookingsContent() {
                 </div>
                 <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA]">
                   <div className="text-[#6E6F73]">Phone</div>
-                  <div className="font-semibold mt-0.5">{bk.customer.primaryPhone}</div>
+                  <div className="font-semibold mt-0.5">{bk.customer?.primaryPhone || '-'}</div>
                 </div>
               </div>
 
@@ -305,20 +383,22 @@ function BookingsContent() {
                 </div>
               )}
 
-              {/* Document Checklist + Actions */}
+              {/* Document & Agreement Checklist + Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
                   {[
                     { key: 'kycPanVerified', label: 'PAN Verified' },
                     { key: 'kycAadhaarDone', label: 'Aadhaar KYC' },
                     { key: 'allotmentIssued', label: 'Allotment Letter' },
+                    { key: 'clientAgreementDone', label: 'Client Agreement' },
+                    { key: 'withoutPossessionAgreementDone', label: 'Without Possession Agreement' },
                   ].map((doc) => (
                     <label key={doc.key} className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
                       <input
                         type="checkbox"
                         disabled={bk.status === 'CANCELLED'}
-                        checked={Boolean(bk[doc.key])}
-                        onChange={(e) => handleUpdateChecklist(bk, { [doc.key]: e.target.checked })}
+                        checked={Boolean(effective[doc.key])}
+                        onChange={(e) => setDraftField(bk, doc.key, e.target.checked)}
                         className="accent-[#1E6B4B] w-4 h-4"
                       />
                       <span>{doc.label}</span>
@@ -327,12 +407,46 @@ function BookingsContent() {
                 </div>
 
                 {bk.status !== 'CANCELLED' && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {savedId === bk.id && !hasChanges && (
+                      <span className="text-xs font-semibold text-[#1E6B4B] px-2">
+                        ✓ Saved
+                      </span>
+                    )}
+                    {hasChanges && (
+                      <>
+                        <span className="px-2 py-1 rounded bg-[#FDF6EA] border border-[#E7C996] text-[11px] font-semibold text-[#9F5D14]">
+                          Unsaved changes
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[bk.id];
+                              return next;
+                            })
+                          }
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#E6E2DA] text-xs font-semibold text-[#6E6F73] hover:bg-[#FAF9F6]"
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingId === bk.id}
+                          onClick={() => handleSaveBookingChanges(bk)}
+                          className="min-h-[38px] px-4 py-1.5 rounded-lg btn-primary text-xs font-semibold disabled:opacity-50"
+                        >
+                          {savingId === bk.id ? 'Saving...' : 'Save Changes'}
+                        </button>
+                      </>
+                    )}
                     {bk.status !== 'COMPLETED' && (
                       <button
                         type="button"
-                        onClick={() => handleUpdateChecklist(bk, { status: 'COMPLETED' })}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB] text-[#1E6B4B] text-xs font-semibold"
+                        disabled={savingId === bk.id}
+                        onClick={() => handleSaveBookingChanges(bk, { status: 'COMPLETED' })}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EEF7F2] border border-[#BBDCCB] text-[#1E6B4B] text-xs font-semibold disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" /> Mark Handover Complete
                       </button>
@@ -343,7 +457,7 @@ function BookingsContent() {
                         setCancelTarget(bk);
                         setCancelReason('');
                       }}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E8C5C6] text-[#A02B2D] bg-[#FBF2F2] text-xs font-semibold"
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E8C5C6] text-[#A02B2D] bg-[#FBF2F2] text-xs font-semibold"
                     >
                       <Ban className="w-3.5 h-3.5" /> Cancel Booking
                     </button>
@@ -351,7 +465,8 @@ function BookingsContent() {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

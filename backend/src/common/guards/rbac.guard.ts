@@ -1,7 +1,12 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PermissionCode, RoleCode } from '../../shared';
-import { AuthenticatedUser, PERMISSIONS_KEY, ROLES_KEY } from '../decorators/auth.decorators';
+import {
+  AuthenticatedUser,
+  PERMISSIONS_ANY_KEY,
+  PERMISSIONS_KEY,
+  ROLES_KEY,
+} from '../decorators/auth.decorators';
 
 @Injectable()
 export class RbacGuard implements CanActivate {
@@ -16,8 +21,12 @@ export class RbacGuard implements CanActivate {
       PERMISSIONS_KEY,
       [context.getHandler(), context.getClass()],
     );
+    const requiredAnyPermissions = this.reflector.getAllAndOverride<PermissionCode[]>(
+      PERMISSIONS_ANY_KEY,
+      [context.getHandler(), context.getClass()],
+    );
 
-    if (!requiredRoles?.length && !requiredPermissions?.length) {
+    if (!requiredRoles?.length && !requiredPermissions?.length && !requiredAnyPermissions?.length) {
       return true;
     }
 
@@ -33,6 +42,13 @@ export class RbacGuard implements CanActivate {
 
     if (requiredRoles?.length && !requiredRoles.includes(user.roleCode)) {
       throw new ForbiddenException('Your role does not have access to this action');
+    }
+
+    if (requiredAnyPermissions?.length) {
+      const hasAny = requiredAnyPermissions.some((perm) => user.permissions.includes(perm));
+      if (!hasAny) {
+        throw new ForbiddenException('Missing required module access for this role');
+      }
     }
 
     if (requiredPermissions?.length) {

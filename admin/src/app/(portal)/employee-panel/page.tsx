@@ -250,12 +250,14 @@ export default function EmployeePanelPage() {
               <strong>{panel.revisitAlerts.length} Cross-Site Customer Revisit(s)</strong> in your queue — review prior site discussion before calling.
             </div>
           </div>
-          <Link
-            href={`/crm/customers/${panel.revisitAlerts[0].customer.id}`}
-            className="text-xs font-semibold px-3 py-1.5 rounded-lg btn-primary"
-          >
-            Inspect Latest Revisit
-          </Link>
+          {panel.revisitAlerts[0]?.customer?.id && (
+            <Link
+              href={`/crm/customers/${panel.revisitAlerts[0].customer.id}`}
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg btn-primary"
+            >
+              Inspect Latest Revisit
+            </Link>
+          )}
         </div>
       )}
 
@@ -305,7 +307,7 @@ export default function EmployeePanelPage() {
                         onClick={() => setActiveLeadId(lead.id)}
                         className="font-semibold text-sm text-[#A02B2D] hover:underline text-left"
                       >
-                        {lead.customer.fullName}
+                        {lead.customer?.fullName || 'Lead Customer'}
                       </button>
                       {lead.isCrossSiteRevisit && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FDF6EA] border border-[#E7C996] text-[#8A530F]">
@@ -314,12 +316,12 @@ export default function EmployeePanelPage() {
                       )}
                     </div>
                     <div className="text-xs text-[#6E6F73] mt-0.5">
-                      {lead.project.name} • {PIPELINE_STAGE_LABELS[lead.stage as PipelineStage]} • {lead.customer.primaryPhone}
+                      {lead.project?.name || 'Site'} • {PIPELINE_STAGE_LABELS[lead.stage as PipelineStage] || lead.stage} • {lead.customer?.primaryPhone || '-'}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <a
-                      href={`tel:${lead.customer.primaryPhone}`}
+                      href={`tel:${lead.customer?.primaryPhone || ''}`}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EEF7F2] text-[#1E6B4B] text-xs font-semibold"
                     >
                       <PhoneCall className="w-3.5 h-3.5" /> Call

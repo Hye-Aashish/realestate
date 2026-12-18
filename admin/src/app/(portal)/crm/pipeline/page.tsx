@@ -18,7 +18,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { LeadHistoryDrawer } from '@/components/LeadHistoryDrawer';
+import { LEAD_PRIORITY_LABELS, LeadPriority, PermissionCode } from '@/shared';
 
 interface StageConfig {
   id: string;
@@ -46,6 +48,8 @@ const STAGE_COLORS = [
 
 function SalesPipelineContent() {
   const searchParams = useSearchParams();
+  const { hasPermission } = useAuth();
+  const canManageStages = hasPermission(PermissionCode.LEADS_ASSIGN);
   const [stages, setStages] = useState<StageConfig[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
@@ -375,23 +379,27 @@ function SalesPipelineContent() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowManageStages(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E2DA] bg-white hover:border-[#A02B2D] text-xs font-semibold text-[#1D1E22]"
-          >
-            <Settings2 className="w-3.5 h-3.5 text-[#A02B2D]" />
-            Manage Stages
-          </button>
+          {canManageStages && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowManageStages(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E2DA] bg-white hover:border-[#A02B2D] text-xs font-semibold text-[#1D1E22]"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-[#A02B2D]" />
+                Manage Stages
+              </button>
 
-          <button
-            type="button"
-            onClick={() => openCreateStage()}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Stage
-          </button>
+              <button
+                type="button"
+                onClick={() => openCreateStage()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Stage
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -430,8 +438,9 @@ function SalesPipelineContent() {
               >
                 {/* Stage Header (Draggable to Reorder Column + Inline Edit/Delete) */}
                 <div
-                  draggable
+                  draggable={canManageStages}
                   onDragStart={(e) => {
+                    if (!canManageStages) return;
                     setDraggedLead(null);
                     setDraggedStageId(stage.id);
                     e.dataTransfer.effectAllowed = 'move';
@@ -441,10 +450,12 @@ function SalesPipelineContent() {
                     setDraggedStageId(null);
                     setDropTargetColumnId(null);
                   }}
-                  className="shrink-0 px-3 py-2.5 border-b border-[#E6E2DA] bg-[#FAF9F6] rounded-t-xl flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing"
+                  className={`shrink-0 px-3 py-2.5 border-b border-[#E6E2DA] bg-[#FAF9F6] rounded-t-xl flex items-center justify-between gap-1.5 ${
+                    canManageStages ? 'cursor-grab active:cursor-grabbing' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <GripVertical className="w-3.5 h-3.5 text-[#BDBFC1] shrink-0" />
+                    {canManageStages && <GripVertical className="w-3.5 h-3.5 text-[#BDBFC1] shrink-0" />}
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: stage.color || '#A02B2D' }}
@@ -461,22 +472,26 @@ function SalesPipelineContent() {
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-[#FBF2F2] text-[#A02B2D]">
                       {stageLeads.length}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => openEditStage(stage)}
-                      className="p-1 rounded hover:bg-white text-[#6E6F73] hover:text-[#1D1E22]"
-                      title="Edit Stage / Position"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openDeleteStage(stage)}
-                      className="p-1 rounded hover:bg-white text-[#6E6F73] hover:text-[#A02B2D]"
-                      title="Delete Stage"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    {canManageStages && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditStage(stage)}
+                          className="p-1 rounded hover:bg-white text-[#6E6F73] hover:text-[#1D1E22]"
+                          title="Edit Stage / Position"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDeleteStage(stage)}
+                          className="p-1 rounded hover:bg-white text-[#6E6F73] hover:text-[#A02B2D]"
+                          title="Delete Stage"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -539,14 +554,14 @@ function SalesPipelineContent() {
                             <span className="font-medium text-[#1D1E22] truncate">{lead.project.name}</span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                                lead.priority === 'HOT' || lead.priority === 'URGENT'
-                                  ? 'bg-[#FBF2F2] text-[#A02B2D]'
-                                  : lead.priority === 'WARM'
+                                lead.priority === LeadPriority.INTERESTED
+                                  ? 'bg-[#EEF7F2] text-[#1E6B4B]'
+                                  : lead.priority === LeadPriority.CALL_LATER
                                   ? 'bg-[#FDF6EA] text-[#9F5D14]'
                                   : 'bg-[#F1F0ED] text-[#5B5C60]'
                               }`}
                             >
-                              {lead.priority}
+                              {LEAD_PRIORITY_LABELS[lead.priority] || lead.priority}
                             </span>
                           </div>
 
@@ -573,14 +588,16 @@ function SalesPipelineContent() {
           })}
 
           {/* Quick Inline "+ Add Stage" Column at the End */}
-          <button
-            type="button"
-            onClick={() => openCreateStage(stages.length + 1)}
-            className="w-56 shrink-0 h-full rounded-xl border-2 border-dashed border-[#E6E2DA] hover:border-[#A02B2D] bg-white/50 hover:bg-white flex flex-col items-center justify-center gap-2 text-xs font-semibold text-[#6E6F73] hover:text-[#A02B2D] transition"
-          >
-            <Plus className="w-6 h-6" />
-            <span>Add New Stage</span>
-          </button>
+          {canManageStages && (
+            <button
+              type="button"
+              onClick={() => openCreateStage(stages.length + 1)}
+              className="w-56 shrink-0 h-full rounded-xl border-2 border-dashed border-[#E6E2DA] hover:border-[#A02B2D] bg-white/50 hover:bg-white flex flex-col items-center justify-center gap-2 text-xs font-semibold text-[#6E6F73] hover:text-[#A02B2D] transition"
+            >
+              <Plus className="w-6 h-6" />
+              <span>Add New Stage</span>
+            </button>
+          )}
         </div>
       )}
 

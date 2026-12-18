@@ -41,6 +41,14 @@ export class UpdateBookingDto {
   allotmentIssued?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  clientAgreementDone?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  withoutPossessionAgreementDone?: boolean;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }

@@ -7,6 +7,11 @@ import {
   RequirePermissions,
 } from '../../common/decorators/auth.decorators';
 import { SecurityLogsService } from './security-logs.service';
+import {
+  CreateRoleDto,
+  SetUserOverrideDto,
+  UpdateRolePermissionsDto,
+} from './dto/security-logs.dto';
 
 @ApiTags('Security & RBAC')
 @ApiBearerAuth()
@@ -22,9 +27,7 @@ export class SecurityLogsController {
 
   @RequirePermissions(PermissionCode.ROLES_MANAGE)
   @Post('roles')
-  createRole(
-    @Body() body: { name: string; description?: string; permissionCodes?: string[] },
-  ) {
+  createRole(@Body() body: CreateRoleDto) {
     return this.service.createRole(body.name, body.description, body.permissionCodes || []);
   }
 
@@ -32,17 +35,14 @@ export class SecurityLogsController {
   @Put('roles/:roleId/permissions')
   updateRolePermissions(
     @Param('roleId') roleId: string,
-    @Body() body: { permissionCodes: string[] },
+    @Body() body: UpdateRolePermissionsDto,
   ) {
     return this.service.updateRolePermissions(roleId, body.permissionCodes || []);
   }
 
   @RequirePermissions(PermissionCode.ROLES_MANAGE)
   @Put('users/:userId/permission-override')
-  setUserOverride(
-    @Param('userId') userId: string,
-    @Body() body: { permissionCode: string; granted: boolean },
-  ) {
+  setUserOverride(@Param('userId') userId: string, @Body() body: SetUserOverrideDto) {
     return this.service.setUserPermissionOverride(userId, body.permissionCode, body.granted);
   }
 

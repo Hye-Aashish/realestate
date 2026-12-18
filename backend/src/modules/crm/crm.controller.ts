@@ -4,6 +4,7 @@ import { PermissionCode } from '../../shared';
 import {
   AuthenticatedUser,
   CurrentUser,
+  RequireAnyPermission,
   RequirePermissions,
 } from '../../common/decorators/auth.decorators';
 import { CrmService } from './crm.service';
@@ -11,11 +12,19 @@ import {
   AssignLeadDto,
   CreateInteractionDto,
   CreateLeadDto,
+  ImportLeadsCsvDto,
+  UpdateLeadPriorityDto,
   UpdateLeadStageDto,
 } from './dto/crm.dto';
 
 @ApiTags('CRM & Cross-Site Customer Tracking')
 @ApiBearerAuth()
+@RequireAnyPermission(
+  PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+  PermissionCode.LEADS_VIEW_ALL_SITES,
+  PermissionCode.CROSS_SITE_VIEW,
+  PermissionCode.LEADS_CREATE,
+)
 @Controller('crm')
 export class CrmController {
   constructor(private readonly service: CrmService) {}
@@ -66,7 +75,7 @@ export class CrmController {
   @Post('leads/import')
   importCsv(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { projectId: string; csvText: string },
+    @Body() body: ImportLeadsCsvDto,
   ) {
     return this.service.importLeadsCsv(user, body.projectId, body.csvText);
   }
@@ -112,7 +121,7 @@ export class CrmController {
   updatePriority(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: { priority: string },
+    @Body() body: UpdateLeadPriorityDto,
   ) {
     return this.service.updatePriority(user, id, body.priority);
   }

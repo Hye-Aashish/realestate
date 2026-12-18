@@ -1,10 +1,25 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { FollowUpStatus, PermissionCode, RoleCode, UnitStatus } from '../../shared';
+import {
+  computeConstructionWeightedProgress,
+  FollowUpStatus,
+  LeadPriority,
+  PermissionCode,
+  PropertyType,
+  RoleCode,
+  UnitStatus,
+} from '../../shared';
 import {
   Booking,
   BookingDocument,
+  ConstructionMilestone,
+  ConstructionMilestoneDocument,
   ConstructionUpdate,
   ConstructionUpdateDocument,
   Customer,
@@ -60,6 +75,8 @@ export class OperationsService {
     @InjectModel(SupportTicket.name) private readonly ticketModel: Model<SupportTicketDocument>,
     @InjectModel(ConstructionUpdate.name)
     private readonly constructionModel: Model<ConstructionUpdateDocument>,
+    @InjectModel(ConstructionMilestone.name)
+    private readonly milestoneModel: Model<ConstructionMilestoneDocument>,
   ) {}
 
   private canViewAllSites(user: AuthenticatedUser) {
@@ -115,6 +132,7 @@ export class OperationsService {
       stages,
       tickets,
       constructionUpdates,
+      constructionMilestones,
       customers,
       sources,
     ] = await Promise.all([
@@ -137,6 +155,7 @@ export class OperationsService {
       this.stageModel.find().sort({ order: 1 }).lean(),
       this.ticketModel.find(scopedFilter).sort({ createdAt: -1 }).lean(),
       this.constructionModel.find(scopedFilter).sort({ createdAt: -1 }).lean(),
+      this.milestoneModel.find(scopedFilter).sort({ order: 1 }).lean(),
       this.customerModel.find().select('fullName customerCode primaryPhone').lean(),
       this.sourceModel.find().select('code name').lean(),
     ]);
@@ -170,7 +189,6 @@ export class OperationsService {
     }).length;
 
     const availableUnits = units.filter((u) => u.status === UnitStatus.AVAILABLE).length;
-    const reservedUnits = units.filter((u) => u.status === UnitStatus.RESERVED).length;
     const bookedUnits = units.filter((u) => u.status === UnitStatus.BOOKED).length;
     const soldUnits = units.filter((u) => u.status === UnitStatus.SOLD).length;
 
@@ -184,14 +202,21 @@ export class OperationsService {
 
     const constructionByProject = projects.map((p) => {
       const pid = strId(p._id);
+      const pMilestones = constructionMilestones.filter((m) => strId(m.projectId) === pid);
       const latest = constructionUpdates.find((cu) => strId(cu.projectId) === pid);
+      const milestonePercent =
+        pMilestones.length > 0 ? computeConstructionWeightedProgress(pMilestones) : null;
+      const activeStage =
+        pMilestones.find((m) => m.status === 'IN_PROGRESS') ||
+        [...pMilestones].reverse().find((m) => m.status === 'COMPLETED') ||
+        pMilestones[0];
       return {
         projectId: pid,
         code: p.code,
         name: p.name,
         city: p.city,
-        progressPercent: latest?.progressPercent ?? 0,
-        milestoneTitle: latest?.milestoneTitle ?? 'Planning / Foundation',
+        progressPercent: milestonePercent ?? latest?.progressPercent ?? 0,
+        milestoneTitle: activeStage?.stageName || latest?.milestoneTitle || 'Planning / Foundation',
         expectedCompletion: p.expectedCompletion || 'TBD',
       };
     });
@@ -218,13 +243,12 @@ export class OperationsService {
       allotmentIssuedCount,
       agreementRegisteredCount,
       conversionRate:
-        leads.length > 0 ? Number(((activeBookings.length / leads.length) * 100).toFixed(1)) : 0,
+        leads.length > 0 ? Number(((wonLeads / leads.length) * 100).toFixed(1)) : 0,
       pendingFollowUps,
       overdueFollowUps,
       marketingLeads,
       totalUnits: units.length,
       availableUnits,
-      reservedUnits,
       bookedUnits,
       soldUnits,
       bookedOrSoldUnits: bookedUnits + soldUnits,
@@ -245,13 +269,15 @@ export class OperationsService {
       };
     });
 
-    const sourceMap = new Map<string, { name: string; total: number; won: number; hot: number }>();
+    const sourceMap = new Map<string, { name: string; total: number; won: number; interested: number }>();
     for (const l of leads) {
       const key = srcMap.get(strId(l.sourceId))?.name || 'Direct';
-      const entry = sourceMap.get(key) || { name: key, total: 0, won: 0, hot: 0 };
+      const entry = sourceMap.get(key) || { name: key, total: 0, won: 0, interested: 0 };
       entry.total++;
       if (l.status === 'WON') entry.won++;
-      if (l.priority === 'HOT' || l.priority === 'URGENT') entry.hot++;
+      if (l.priority === LeadPriority.INTERESTED || l.priority === 'HOT' || l.priority === 'URGENT') {
+        entry.interested++;
+      }
       sourceMap.set(key, entry);
     }
     const sourceBreakdown = Array.from(sourceMap.values()).sort((a, b) => b.total - a.total);
@@ -259,6 +285,7 @@ export class OperationsService {
     const siteWise = projects.map((p) => {
       const pid = strId(p._id);
       const pLeads = leads.filter((l) => strId(l.projectId) === pid);
+      const pWonLeads = pLeads.filter((l) => l.status === 'WON').length;
       const pVisits = visits.filter((v) => strId(v.projectId) === pid);
       const pBookings = activeBookings.filter((b) => strId(b.projectId) === pid);
       const pUnits = units.filter((u) => strId(u.projectId) === pid);
@@ -274,13 +301,14 @@ export class OperationsService {
         availableUnits: pUnits.filter((u) => u.status === UnitStatus.AVAILABLE).length,
         totalUnits: pUnits.length,
         conversionRate:
-          pLeads.length > 0 ? Number(((pBookings.length / pLeads.length) * 100).toFixed(1)) : 0,
+          pLeads.length > 0 ? Number(((pWonLeads / pLeads.length) * 100).toFixed(1)) : 0,
       };
     });
 
     const employeeWise = employees.map((emp) => {
       const empId = strId(emp._id);
       const eLeads = leads.filter((l) => strId(l.assignedToId) === empId);
+      const eWonLeads = eLeads.filter((l) => l.status === 'WON').length;
       const eCalls = interactions.filter((i) => strId(i.employeeId) === empId);
       const eFollowUps = followUps.filter((f) => strId(f.assignedToId) === empId);
       const eVisits = visits.filter((v) => strId(v.attendedById) === empId);
@@ -297,7 +325,7 @@ export class OperationsService {
         siteVisits: eVisits.length,
         bookings: eBookings.length,
         conversionRate:
-          eLeads.length > 0 ? Number(((eBookings.length / eLeads.length) * 100).toFixed(1)) : 0,
+          eLeads.length > 0 ? Number(((eWonLeads / eLeads.length) * 100).toFixed(1)) : 0,
       };
     });
 
@@ -509,6 +537,7 @@ export class OperationsService {
     const employeeReport = projectId
       ? dashboards.employeeWise.map((emp) => {
           const eLeads = leads.filter((l) => strId(l.assignedToId) === emp.employeeId);
+          const eWonLeads = eLeads.filter((l) => l.status === 'WON').length;
           const eVisits = visits.filter((v) => strId(v.attendedById) === emp.employeeId);
           const eBookings = activeBookings.filter((b) => strId(b.executiveId) === emp.employeeId);
           const eCalls = interactions.filter((i) => strId(i.employeeId) === emp.employeeId);
@@ -519,7 +548,7 @@ export class OperationsService {
             siteVisits: eVisits.length,
             bookings: eBookings.length,
             conversionRate:
-              eLeads.length > 0 ? Number(((eBookings.length / eLeads.length) * 100).toFixed(1)) : 0,
+              eLeads.length > 0 ? Number(((eWonLeads / eLeads.length) * 100).toFixed(1)) : 0,
           };
         })
       : dashboards.employeeWise;
@@ -571,6 +600,9 @@ export class OperationsService {
       assignedToId?: string;
     },
   ) {
+    if (!isValidObjectId(dto.customerId) || !isValidObjectId(dto.projectId)) {
+      throw new BadRequestException('Invalid customerId or projectId');
+    }
     this.assertProjectAccess(user, dto.projectId);
     const last = await this.ticketModel
       .findOne()
@@ -631,7 +663,64 @@ export class OperationsService {
 
   // ==================== CONSTRUCTION PROGRESS (MODULE 19) ====================
 
+  private getDefaultStagesForPropertyType(propertyType?: string, floorCount = 5) {
+    const pt = propertyType === 'PLOTTED' ? PropertyType.PLOT : propertyType || PropertyType.RESIDENTIAL;
+    if (pt === PropertyType.PLOT) {
+      return [
+        { order: 1, stageName: 'Land Leveling & Plot Demarcation', category: 'CIVIL', weightPercent: 20, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 2, stageName: 'Internal Roads & Paving', category: 'CIVIL', weightPercent: 25, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 3, stageName: 'Drainage, Water & Electricity Lines', category: 'MEP', weightPercent: 25, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 4, stageName: 'Compound Wall & Entry Gate', category: 'STRUCTURE', weightPercent: 15, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 5, stageName: 'Garden, Street Lights & Handover', category: 'HANDOVER', weightPercent: 15, totalUnitsWork: 100, unitLabel: '%' },
+      ];
+    }
+    if (pt === PropertyType.INDUSTRIAL) {
+      return [
+        { order: 1, stageName: 'Site Grading & Soil Compaction', category: 'CIVIL', weightPercent: 15, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 2, stageName: 'Heavy RCC Foundation & Plinth', category: 'STRUCTURE', weightPercent: 20, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 3, stageName: 'PEB Steel Structure & Roofing', category: 'STRUCTURE', weightPercent: 25, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 4, stageName: 'Industrial Trimix Flooring & Loading Bays', category: 'CIVIL', weightPercent: 15, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 5, stageName: 'HT Power, Fire Safety & Effluent Lines', category: 'MEP', weightPercent: 15, totalUnitsWork: 100, unitLabel: '%' },
+        { order: 6, stageName: 'Boundary Wall, Weighbridge & Handover', category: 'HANDOVER', weightPercent: 10, totalUnitsWork: 100, unitLabel: '%' },
+      ];
+    }
+    const floors = Math.max(1, floorCount);
+    return [
+      { order: 1, stageName: 'Site Clearing & Excavation', category: 'CIVIL', weightPercent: 8, totalUnitsWork: 100, unitLabel: '%' },
+      { order: 2, stageName: 'Foundation & Plinth Work', category: 'STRUCTURE', weightPercent: 14, totalUnitsWork: 100, unitLabel: '%' },
+      { order: 3, stageName: 'RCC Structure & Floor Slabs', category: 'STRUCTURE', weightPercent: 25, totalUnitsWork: floors, unitLabel: 'Floors' },
+      { order: 4, stageName: 'Brickwork & Masonry', category: 'CIVIL', weightPercent: 15, totalUnitsWork: floors, unitLabel: 'Floors' },
+      { order: 5, stageName: 'Plumbing, Electrical & Fire MEP', category: 'MEP', weightPercent: 12, totalUnitsWork: 100, unitLabel: '%' },
+      { order: 6, stageName: 'Plastering & Waterproofing', category: 'FINISHING', weightPercent: 10, totalUnitsWork: 100, unitLabel: '%' },
+      { order: 7, stageName: 'Flooring, Doors & Windows', category: 'FINISHING', weightPercent: 10, totalUnitsWork: 100, unitLabel: '%' },
+      { order: 8, stageName: 'Painting, Lift & Final Handover', category: 'HANDOVER', weightPercent: 6, totalUnitsWork: 100, unitLabel: '%' },
+    ];
+  }
+
+  private async ensureProjectMilestones(project: any, maxFloors: number) {
+    const existing = await this.milestoneModel
+      .find({ projectId: project._id })
+      .sort({ order: 1 })
+      .lean();
+    if (existing.length > 0) return existing;
+
+    const defaults = this.getDefaultStagesForPropertyType(project.propertyType, maxFloors);
+    const docs = await this.milestoneModel.insertMany(
+      defaults.map((d) => ({
+        projectId: project._id,
+        ...d,
+        completedUnitsWork: 0,
+        completionPercent: 0,
+        status: 'PENDING',
+      })),
+    );
+    return docs.map((d) => d.toObject());
+  }
+
   async listConstructionUpdates(user: AuthenticatedUser, projectId?: string) {
+    if (projectId && !isValidObjectId(projectId)) {
+      return { projectProgress: [], updates: [], contractors: [] };
+    }
     const where = this.scopeWhere(user, projectId);
     const projectFilter = projectId
       ? { _id: toObjectId(projectId) }
@@ -639,11 +728,30 @@ export class OperationsService {
       ? { isActive: true }
       : { isActive: true, _id: { $in: user.siteIds.filter(isValidObjectId).map(toObjectId) } };
 
-    const [updates, projects, towers] = await Promise.all([
+    const [updates, projects, towers, contractorRole] = await Promise.all([
       this.constructionModel.find(where).sort({ createdAt: -1 }).lean(),
       this.projectModel.find(projectFilter).sort({ code: 1 }).lean(),
-      this.towerModel.find().select('projectId name').lean(),
+      this.towerModel.find().select('projectId name totalFloors').lean(),
+      this.roleModel.findOne({ code: RoleCode.CONTRACTOR }).lean(),
     ]);
+
+    // Ensure every accessible project has its stage-by-stage checklist initialized
+    const milestonesByProject = new Map<string, any[]>();
+    await Promise.all(
+      projects.map(async (p) => {
+        const pTowers = towers.filter((t) => strId(t.projectId) === strId(p._id));
+        const maxFloors = pTowers.reduce((mx, t) => Math.max(mx, t.totalFloors || 5), 5);
+        const ms = await this.ensureProjectMilestones(p, maxFloors);
+        milestonesByProject.set(strId(p._id), ms);
+      }),
+    );
+
+    const contractors = contractorRole
+      ? await this.userModel
+          .find({ roleId: contractorRole._id, isActive: true })
+          .select('employeeCode fullName email phone')
+          .lean()
+      : [];
 
     const projMap = new Map(
       projects.map((p) => [
@@ -653,6 +761,7 @@ export class OperationsService {
           code: p.code,
           name: p.name,
           city: p.city,
+          propertyType: p.propertyType,
           expectedCompletion: p.expectedCompletion,
         },
       ]),
@@ -668,23 +777,178 @@ export class OperationsService {
     const projectProgress = projects.map((p) => {
       const pid = strId(p._id);
       const pUpdates = hydratedUpdates.filter((u) => strId(u.projectId) === pid);
+      const pMilestones = (milestonesByProject.get(pid) || []).map((m) => ({
+        ...normalizeDoc(m),
+        tower: m.towerId ? towerMap.get(strId(m.towerId)) || null : null,
+      }));
       const pTowers = towers
         .filter((t) => strId(t.projectId) === pid)
         .map((t) => ({ id: strId(t._id), name: t.name }));
+
+      const autoPercent = computeConstructionWeightedProgress(pMilestones);
+      const completedStages = pMilestones.filter((m) => m.completionPercent >= 100).length;
+      const inProgressStage =
+        pMilestones.find((m) => m.status === 'IN_PROGRESS') ||
+        [...pMilestones].reverse().find((m) => m.status === 'COMPLETED') ||
+        pMilestones[0];
+
       return {
         projectId: pid,
         code: p.code,
         name: p.name,
         city: p.city,
+        propertyType: p.propertyType,
         expectedCompletion: p.expectedCompletion,
         towers: pTowers,
-        overallProgressPercent: pUpdates.length > 0 ? pUpdates[0].progressPercent : 0,
-        latestMilestone: pUpdates[0]?.milestoneTitle || 'Planning / Foundation',
+        overallProgressPercent: autoPercent,
+        completedStagesCount: completedStages,
+        totalStagesCount: pMilestones.length,
+        latestMilestone:
+          inProgressStage?.stageName || pUpdates[0]?.milestoneTitle || 'Planning / Foundation',
+        milestones: pMilestones,
         updatesCount: pUpdates.length,
       };
     });
 
-    return { projectProgress, updates: hydratedUpdates };
+    return {
+      projectProgress,
+      updates: hydratedUpdates,
+      contractors: normalizeDoc(contractors),
+    };
+  }
+
+  async createConstructionMilestone(
+    user: AuthenticatedUser,
+    dto: {
+      projectId: string;
+      towerId?: string;
+      stageName: string;
+      category?: string;
+      weightPercent?: number;
+      totalUnitsWork?: number;
+      unitLabel?: string;
+      order?: number;
+    },
+  ) {
+    if (!isValidObjectId(dto.projectId)) {
+      throw new BadRequestException('Invalid projectId');
+    }
+    this.assertProjectAccess(user, dto.projectId);
+    const projObjId = toObjectId(dto.projectId);
+    const existingCount = await this.milestoneModel.countDocuments({ projectId: projObjId });
+    const created = await this.milestoneModel.create({
+      projectId: projObjId,
+      towerId: isValidObjectId(dto.towerId) ? toObjectId(dto.towerId!) : null,
+      order: dto.order ?? existingCount + 1,
+      stageName: dto.stageName.trim(),
+      category: dto.category || 'CIVIL',
+      weightPercent: Math.max(1, Number(dto.weightPercent ?? 10)),
+      totalUnitsWork: Math.max(1, Number(dto.totalUnitsWork ?? 100)),
+      completedUnitsWork: 0,
+      unitLabel: dto.unitLabel || '%',
+      completionPercent: 0,
+      status: 'PENDING',
+    });
+    return normalizeDoc(created);
+  }
+
+  async updateConstructionMilestone(
+    user: AuthenticatedUser,
+    milestoneId: string,
+    dto: {
+      completedUnitsWork?: number;
+      completionPercent?: number;
+      note?: string;
+      expectedCompletion?: string;
+    },
+  ) {
+    if (!isValidObjectId(milestoneId)) throw new NotFoundException('Construction stage not found');
+    const existing = await this.milestoneModel.findById(milestoneId).lean();
+    if (!existing) throw new NotFoundException('Construction stage not found');
+    this.assertProjectAccess(user, strId(existing.projectId));
+
+    const totalWork = Math.max(1, Number(existing.totalUnitsWork || 100));
+    let completedUnitsWork = Number(existing.completedUnitsWork || 0);
+    let completionPercent = Number(existing.completionPercent || 0);
+
+    if (dto.completedUnitsWork !== undefined) {
+      completedUnitsWork = Math.min(totalWork, Math.max(0, Number(dto.completedUnitsWork)));
+      completionPercent = Math.round((completedUnitsWork / totalWork) * 100);
+    } else if (dto.completionPercent !== undefined) {
+      completionPercent = Math.min(100, Math.max(0, Math.round(Number(dto.completionPercent))));
+      completedUnitsWork = Math.round((completionPercent / 100) * totalWork);
+    }
+
+    const status =
+      completionPercent >= 100 ? 'COMPLETED' : completionPercent > 0 ? 'IN_PROGRESS' : 'PENDING';
+
+    const updated = await this.milestoneModel
+      .findByIdAndUpdate(
+        milestoneId,
+        {
+          $set: {
+            completedUnitsWork,
+            completionPercent,
+            status,
+            lastUpdatedByName: user.fullName,
+            ...(dto.note !== undefined ? { lastNote: dto.note.trim() } : {}),
+          },
+        },
+        { new: true },
+      )
+      .lean();
+
+    const allMilestones = await this.milestoneModel
+      .find({ projectId: existing.projectId })
+      .sort({ order: 1 })
+      .lean();
+    const overallProgressPercent = computeConstructionWeightedProgress(allMilestones);
+
+    const summaryText =
+      dto.note?.trim() ||
+      `${existing.stageName}: ${
+        existing.unitLabel === '%'
+          ? `${completionPercent}%`
+          : `${completedUnitsWork}/${totalWork} ${existing.unitLabel} (${completionPercent}%)`
+      } — Auto site progress: ${overallProgressPercent}%`;
+
+    const autoLog = await this.constructionModel.create({
+      projectId: existing.projectId,
+      towerId: existing.towerId || null,
+      milestoneTitle: `${existing.stageName} (${completionPercent}%)`,
+      floorRange:
+        existing.unitLabel !== '%'
+          ? `${completedUnitsWork}/${totalWork} ${existing.unitLabel}`
+          : undefined,
+      progressPercent: overallProgressPercent,
+      expectedCompletion: dto.expectedCompletion || undefined,
+      summary: summaryText,
+      updatedByName: user.fullName,
+    });
+
+    if (dto.expectedCompletion) {
+      await this.projectModel.updateOne(
+        { _id: existing.projectId },
+        { $set: { expectedCompletion: dto.expectedCompletion } },
+      );
+    }
+
+    return {
+      milestone: normalizeDoc(updated),
+      overallProgressPercent,
+      completedStagesCount: allMilestones.filter((m) => m.completionPercent >= 100).length,
+      totalStagesCount: allMilestones.length,
+      updateLog: normalizeDoc(autoLog),
+    };
+  }
+
+  async deleteConstructionMilestone(user: AuthenticatedUser, milestoneId: string) {
+    if (!isValidObjectId(milestoneId)) throw new NotFoundException('Construction stage not found');
+    const existing = await this.milestoneModel.findById(milestoneId).lean();
+    if (!existing) throw new NotFoundException('Construction stage not found');
+    this.assertProjectAccess(user, strId(existing.projectId));
+    await this.milestoneModel.deleteOne({ _id: existing._id });
+    return { deleted: true };
   }
 
   async createConstructionUpdate(
@@ -699,6 +963,9 @@ export class OperationsService {
       summary: string;
     },
   ) {
+    if (!isValidObjectId(dto.projectId)) {
+      throw new BadRequestException('Invalid projectId');
+    }
     this.assertProjectAccess(user, dto.projectId);
     const created = await this.constructionModel.create({
       projectId: toObjectId(dto.projectId),

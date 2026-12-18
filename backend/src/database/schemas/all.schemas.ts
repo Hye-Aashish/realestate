@@ -321,6 +321,9 @@ export class Project {
   @Prop({ required: true })
   location!: string;
 
+  @Prop()
+  village?: string;
+
   @Prop({ required: true })
   city!: string;
 
@@ -335,6 +338,12 @@ export class Project {
 
   @Prop({ default: 'ONGOING' })
   status!: string;
+
+  @Prop({ default: 5 })
+  defaultGstPercent!: number;
+
+  @Prop({ default: 'EXCLUDED' })
+  taxMode!: string;
 
   @Prop()
   expectedCompletion?: string;
@@ -383,11 +392,26 @@ export class Unit {
   @Prop({ required: true })
   unitNumber!: string;
 
+  @Prop()
+  unitName?: string;
+
   @Prop({ required: true })
   floorNumber!: number;
 
   @Prop({ required: true })
   unitType!: string;
+
+  @Prop()
+  dimensions?: string;
+
+  @Prop()
+  widthFt?: number;
+
+  @Prop()
+  lengthFt?: number;
+
+  @Prop()
+  ratePerSqFt?: number;
 
   @Prop({ required: true })
   carpetAreaSqFt!: number;
@@ -410,11 +434,23 @@ export class Unit {
   @Prop({ default: 5 })
   gstPercent!: number;
 
+  @Prop({ default: 'EXCLUDED' })
+  taxMode!: string;
+
   @Prop({ required: true })
   totalPrice!: number;
 
+  @Prop({ default: false })
+  clientAgreementDone!: boolean;
+
+  @Prop({ default: false })
+  withoutPossessionAgreementDone!: boolean;
+
   @Prop({ default: 'AVAILABLE' })
   status!: string;
+
+  @Prop({ type: Types.ObjectId, ref: 'Customer', default: null })
+  buyerCustomerId?: Types.ObjectId | null;
 
   @Prop({ type: Date, default: null })
   reservedUntil?: Date | null;
@@ -533,7 +569,7 @@ export class Lead {
   @Prop({ default: 'ACTIVE' })
   status!: string;
 
-  @Prop({ default: 'WARM' })
+  @Prop({ default: 'INTERESTED' })
   priority!: string;
 
   @Prop()
@@ -941,6 +977,54 @@ export type ConstructionUpdateDocument = HydratedDocument<ConstructionUpdate>;
 export const ConstructionUpdateSchema = SchemaFactory.createForClass(ConstructionUpdate);
 ConstructionUpdateSchema.index({ projectId: 1, createdAt: -1 });
 
+@Schema({ collection: 'ConstructionMilestone', timestamps: true })
+export class ConstructionMilestone {
+  @Prop({ type: Types.ObjectId, ref: 'Project', required: true, index: true })
+  projectId!: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, ref: 'Tower', default: null })
+  towerId?: Types.ObjectId | null;
+
+  @Prop({ required: true, default: 1 })
+  order!: number;
+
+  @Prop({ required: true })
+  stageName!: string;
+
+  @Prop({ default: 'CIVIL' })
+  category!: string;
+
+  @Prop({ default: 10 })
+  weightPercent!: number;
+
+  @Prop({ default: 100 })
+  totalUnitsWork!: number;
+
+  @Prop({ default: 0 })
+  completedUnitsWork!: number;
+
+  @Prop({ default: '%' })
+  unitLabel!: string;
+
+  @Prop({ default: 0 })
+  completionPercent!: number;
+
+  @Prop({ default: 'PENDING' })
+  status!: string;
+
+  @Prop({ type: Types.ObjectId, ref: 'User', default: null })
+  assignedContractorId?: Types.ObjectId | null;
+
+  @Prop({ type: String, default: null })
+  lastUpdatedByName?: string | null;
+
+  @Prop({ type: String, default: null })
+  lastNote?: string | null;
+}
+export type ConstructionMilestoneDocument = HydratedDocument<ConstructionMilestone>;
+export const ConstructionMilestoneSchema = SchemaFactory.createForClass(ConstructionMilestone);
+ConstructionMilestoneSchema.index({ projectId: 1, order: 1 });
+
 export const MONGOOSE_MODELS = [
   { name: Role.name, schema: RoleSchema },
   { name: Permission.name, schema: PermissionSchema },
@@ -973,4 +1057,5 @@ export const MONGOOSE_MODELS = [
   { name: BookingRefund.name, schema: BookingRefundSchema },
   { name: SupportTicket.name, schema: SupportTicketSchema },
   { name: ConstructionUpdate.name, schema: ConstructionUpdateSchema },
+  { name: ConstructionMilestone.name, schema: ConstructionMilestoneSchema },
 ];

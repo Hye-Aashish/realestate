@@ -19,7 +19,12 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { formatCurrencyINR, PIPELINE_STAGE_LABELS, PipelineStage } from '@/shared';
+import {
+  formatCurrencyINR,
+  LEAD_PRIORITY_LABELS,
+  PIPELINE_STAGE_LABELS,
+  PipelineStage,
+} from '@/shared';
 
 export default function Customer360Page() {
   const params = useParams<{ id: string }>();
@@ -197,7 +202,7 @@ export default function Customer360Page() {
                   <div className="mt-2 flex flex-wrap gap-4 text-xs text-[#6E6F73]">
                     <span>Source: {l.source.name}</span>
                     <span>Assigned To: {l.assignedTo?.fullName || 'Unassigned'}</span>
-                    <span>Priority: {l.priority}</span>
+                    <span>Interest: {LEAD_PRIORITY_LABELS[l.priority] || l.priority}</span>
                   </div>
                   {l.notesSummary && (
                     <p className="mt-2 text-xs text-[#1D1E22] bg-white p-2 rounded border border-[#EFECE6]">

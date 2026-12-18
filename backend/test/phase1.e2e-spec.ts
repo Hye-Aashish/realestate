@@ -9,6 +9,8 @@ describe('Phase 1 E2E Verification', () => {
   let headOfficeToken: string;
   let siteManagerToken: string;
   let salesToken: string;
+  let contractorToken: string;
+  let salesUserId: string;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -47,7 +49,15 @@ describe('Phase 1 E2E Verification', () => {
       .send({ email: 'sales1@shyamgroup.com', password: 'Password@123' })
       .expect(201);
     salesToken = seRes.body.accessToken;
+    salesUserId = seRes.body.user.id;
     expect(seRes.body.user.roleCode).toBe('SALES_EXECUTIVE');
+
+    const ctRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'contractor@shyamgroup.com', password: 'Password@123' })
+      .expect(201);
+    contractorToken = ctRes.body.accessToken;
+    expect(ctRes.body.user.roleCode).toBe('CONTRACTOR');
   });
 
   it('enforces multi-site visibility: Head Office sees 15 sites, Site Manager sees 2 sites', async () => {
@@ -178,15 +188,20 @@ describe('Phase 1 E2E Verification', () => {
       .expect(200);
     expect(leadsRes.body.length).toBeGreaterThanOrEqual(12);
 
-    const firstLead = leadsRes.body[0];
+    const seLeadsRes = await request(app.getHttpServer())
+      .get('/api/v1/crm/leads')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .expect(200);
+    const salesLead =
+      seLeadsRes.body.find((l: any) => l.assignedTo?.id === salesUserId) || leadsRes.body[0];
     const detailRes = await request(app.getHttpServer())
-      .get(`/api/v1/crm/leads/${firstLead.id}`)
+      .get(`/api/v1/crm/leads/${salesLead.id}`)
       .set('Authorization', `Bearer ${headOfficeToken}`)
       .expect(200);
-    expect(detailRes.body.lead.id).toBe(firstLead.id);
+    expect(detailRes.body.lead.id).toBe(salesLead.id);
 
     const noteRes = await request(app.getHttpServer())
-      .post(`/api/v1/crm/leads/${firstLead.id}/interactions`)
+      .post(`/api/v1/crm/leads/${salesLead.id}/interactions`)
       .set('Authorization', `Bearer ${salesToken}`)
       .send({
         channel: 'CALL',
@@ -271,4 +286,37 @@ describe('Phase 1 E2E Verification', () => {
       .expect(200);
     expect(siteReport.body.siteWiseReport.length).toBe(1);
   }, 25000);
+
+  it('enforces RBAC isolation for Contractor, Sales Executive stage edits, and Sample Excel download', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/pipeline/stages')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .send({ name: 'Unauthorized Stage', order: 12 })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/crm/leads')
+      .set('Authorization', `Bearer ${contractorToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/operations/dashboards')
+      .set('Authorization', `Bearer ${contractorToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/bookings')
+      .set('Authorization', `Bearer ${contractorToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/operations/construction')
+      .set('Authorization', `Bearer ${contractorToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/projects/units/sample-excel?propertyType=INDUSTRIAL')
+      .set('Authorization', `Bearer ${headOfficeToken}`)
+      .expect(200);
+  }, 15000);
 });

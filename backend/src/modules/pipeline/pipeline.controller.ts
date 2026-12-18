@@ -1,6 +1,12 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedUser, CurrentUser } from '../../common/decorators/auth.decorators';
+import { PermissionCode } from '../../shared';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../../common/decorators/auth.decorators';
 import {
   CompleteFollowUpDto,
   CompleteSiteVisitDto,
@@ -10,11 +16,18 @@ import {
   CreateTaskDto,
   ReorderStagesDto,
   UpdatePipelineStageDto,
+  UpdateTaskStatusDto,
 } from './dto/pipeline.dto';
 import { PipelineService } from './pipeline.service';
 
 @ApiTags('Pipeline, Follow-ups, Site Visits & Employee Panel')
 @ApiBearerAuth()
+@RequireAnyPermission(
+  PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+  PermissionCode.LEADS_VIEW_ALL_SITES,
+  PermissionCode.CROSS_SITE_VIEW,
+  PermissionCode.LEADS_CREATE,
+)
 @Controller('pipeline')
 export class PipelineController {
   constructor(private readonly service: PipelineService) {}
@@ -24,21 +37,25 @@ export class PipelineController {
     return this.service.listStages();
   }
 
+  @RequirePermissions(PermissionCode.LEADS_ASSIGN)
   @Post('stages')
   createStage(@Body() dto: CreatePipelineStageDto) {
     return this.service.createStage(dto);
   }
 
+  @RequirePermissions(PermissionCode.LEADS_ASSIGN)
   @Put('stages/reorder')
   reorderStages(@Body() dto: ReorderStagesDto) {
     return this.service.reorderStages(dto.stageIds);
   }
 
+  @RequirePermissions(PermissionCode.LEADS_ASSIGN)
   @Patch('stages/:id')
   updateStage(@Param('id') id: string, @Body() dto: UpdatePipelineStageDto) {
     return this.service.updateStage(id, dto);
   }
 
+  @RequirePermissions(PermissionCode.LEADS_ASSIGN)
   @Delete('stages/:id')
   deleteStage(@Param('id') id: string, @Query('moveTo') moveTo?: string) {
     return this.service.deleteStage(id, moveTo);
@@ -104,7 +121,7 @@ export class PipelineController {
   updateTaskStatus(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: { status: string },
+    @Body() body: UpdateTaskStatusDto,
   ) {
     return this.service.updateTaskStatus(user.userId, id, body.status);
   }

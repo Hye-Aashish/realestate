@@ -256,17 +256,17 @@ export default function ManagementDashboardPage() {
                   style={{ width: `${o.totalUnits ? (o.availableUnits / o.totalUnits) * 100 : 0}%` }}
                 />
                 <div
-                  className="h-full bg-[#B06D19]"
-                  style={{ width: `${o.totalUnits ? (o.reservedUnits / o.totalUnits) * 100 : 0}%` }}
-                />
-                <div
                   className="h-full bg-[#25537B]"
                   style={{ width: `${o.totalUnits ? (o.bookedUnits / o.totalUnits) * 100 : 0}%` }}
                 />
+                <div
+                  className="h-full bg-[#6E6F73]"
+                  style={{ width: `${o.totalUnits ? (o.soldUnits / o.totalUnits) * 100 : 0}%` }}
+                />
               </div>
               <div className="text-[11px] text-[#6E6F73] flex justify-between">
-                <span>Reserved: {o.reservedUnits}</span>
-                <span>Booked/Sold: {o.bookedOrSoldUnits}</span>
+                <span>Booked: {o.bookedUnits}</span>
+                <span>Sold: {o.soldUnits}</span>
               </div>
             </div>
 
@@ -309,7 +309,6 @@ export default function ManagementDashboardPage() {
                   centerLabel="Total Units"
                   segments={[
                     { label: 'Available', value: o.availableUnits, color: '#1E6B4B' },
-                    { label: 'Reserved', value: o.reservedUnits, color: '#B06D19' },
                     { label: 'Booked', value: o.bookedUnits, color: '#25537B' },
                     { label: 'Sold', value: o.soldUnits, color: '#6E6F73' },
                   ]}
@@ -394,7 +393,12 @@ export default function ManagementDashboardPage() {
                       <div className="flex justify-between font-medium">
                         <span>{src.name}</span>
                         <span className="tabular-nums font-semibold">
-                          {src.total} leads {src.hot > 0 && <span className="text-[#A02B2D]">({src.hot} Hot)</span>}
+                          {src.total} leads{' '}
+                          {(src.interested ?? src.hot ?? 0) > 0 && (
+                            <span className="text-[#1E6B4B]">
+                              ({src.interested ?? src.hot} Interested)
+                            </span>
+                          )}
                         </span>
                       </div>
                       <div className="w-full h-2.5 rounded-full bg-[#FAF9F6] border border-[#E6E2DA] overflow-hidden">

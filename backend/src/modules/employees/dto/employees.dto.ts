@@ -107,3 +107,18 @@ export class UpsertTargetDto {
   @Min(0)
   bookingsTarget!: number;
 }
+
+export class AssignSitesDto {
+  @IsArray()
+  @IsString({ each: true })
+  siteIds!: string[];
+}
+
+export class DecideLeaveDto {
+  @IsString()
+  status!: string;
+
+  @IsOptional()
+  @IsString()
+  reviewNote?: string;
+}

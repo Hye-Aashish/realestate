@@ -4,12 +4,15 @@ import { LeaveStatus, PermissionCode } from '../../shared';
 import {
   AuthenticatedUser,
   CurrentUser,
+  RequireAnyPermission,
   RequirePermissions,
 } from '../../common/decorators/auth.decorators';
 import {
+  AssignSitesDto,
   CheckInDto,
   CreateEmployeeDto,
   CreateLeaveDto,
+  DecideLeaveDto,
   UpdateEmployeeDto,
   UpsertTargetDto,
 } from './dto/employees.dto';
@@ -17,6 +20,15 @@ import { EmployeesService } from './employees.service';
 
 @ApiTags('Employees')
 @ApiBearerAuth()
+@RequireAnyPermission(
+  PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+  PermissionCode.LEADS_VIEW_ALL_SITES,
+  PermissionCode.UNITS_MANAGE,
+  PermissionCode.PROJECTS_MANAGE,
+  PermissionCode.EMPLOYEES_MANAGE,
+  PermissionCode.ATTENDANCE_APPROVE,
+  PermissionCode.TARGETS_MANAGE,
+)
 @Controller('employees')
 export class EmployeesController {
   constructor(private readonly service: EmployeesService) {}
@@ -45,7 +57,7 @@ export class EmployeesController {
 
   @RequirePermissions(PermissionCode.EMPLOYEES_MANAGE)
   @Put(':id/sites')
-  assignSites(@Param('id') id: string, @Body() body: { siteIds: string[] }) {
+  assignSites(@Param('id') id: string, @Body() body: AssignSitesDto) {
     return this.service.assignSites(id, body.siteIds || []);
   }
 
@@ -79,9 +91,9 @@ export class EmployeesController {
   decideLeave(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { status: LeaveStatus; reviewNote?: string },
+    @Body() body: DecideLeaveDto,
   ) {
-    return this.service.decideLeave(id, user.userId, body.status, body.reviewNote);
+    return this.service.decideLeave(id, user.userId, body.status as LeaveStatus, body.reviewNote);
   }
 
   @RequirePermissions(PermissionCode.TARGETS_MANAGE)

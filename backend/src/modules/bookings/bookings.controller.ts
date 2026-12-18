@@ -1,6 +1,11 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedUser, CurrentUser } from '../../common/decorators/auth.decorators';
+import { PermissionCode } from '../../shared';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  RequireAnyPermission,
+} from '../../common/decorators/auth.decorators';
 import { BookingsService } from './bookings.service';
 import {
   CancelBookingDto,
@@ -10,6 +15,11 @@ import {
 
 @ApiTags('Bookings & Allotments')
 @ApiBearerAuth()
+@RequireAnyPermission(
+  PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+  PermissionCode.LEADS_VIEW_ALL_SITES,
+  PermissionCode.UNITS_MANAGE,
+)
 @Controller('bookings')
 export class BookingsController {
   constructor(private readonly service: BookingsService) {}

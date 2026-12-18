@@ -18,14 +18,19 @@ export default function AdminSecurityPage() {
   const [newRolePerms, setNewRolePerms] = useState<string[]>(['leads.view_assigned_sites', 'cross_site.view']);
 
   const loadData = useCallback(async () => {
-    const [r, l, a] = await Promise.all([
-      apiFetch<any>('/security/roles').catch(() => null),
-      apiFetch<any[]>('/security/login-history').catch(() => []),
-      apiFetch<any[]>('/security/activity-logs').catch(() => []),
-    ]);
-    setRolesData(r);
-    setLoginHistory(l || []);
-    setActivityLogs(a || []);
+    setErrorMsg('');
+    try {
+      const [r, l, a] = await Promise.all([
+        apiFetch<any>('/security/roles'),
+        apiFetch<any[]>('/security/login-history'),
+        apiFetch<any[]>('/security/activity-logs'),
+      ]);
+      setRolesData(r);
+      setLoginHistory(l || []);
+      setActivityLogs(a || []);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Security & Permissions data requires Admin authorization');
+    }
   }, []);
 
   useEffect(() => {

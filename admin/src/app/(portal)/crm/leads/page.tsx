@@ -25,6 +25,7 @@ import {
   PIPELINE_STAGE_LABELS,
   PipelineStage,
   LeadPriority,
+  LEAD_PRIORITY_LABELS,
   PermissionCode,
 } from '@/shared';
 
@@ -47,6 +48,7 @@ function LeadsContent() {
   const [search, setSearch] = useState('');
   const [projectId, setProjectId] = useState(() => searchParams.get('projectId') || '');
   const [stage, setStage] = useState(() => searchParams.get('stage') || '');
+  const [priorityFilter, setPriorityFilter] = useState('');
   const [crossSiteOnly, setCrossSiteOnly] = useState(
     () => searchParams.get('crossSiteOnly') === 'true',
   );
@@ -60,7 +62,7 @@ function LeadsContent() {
     city: '',
     projectId: '',
     sourceCode: 'WALK_IN',
-    priority: 'WARM',
+    priority: LeadPriority.INTERESTED as string,
     preferredUnitType: '3BHK',
     budgetMax: '',
     assignedToId: '',
@@ -73,7 +75,7 @@ function LeadsContent() {
   const [showImport, setShowImport] = useState(false);
   const [importProjectId, setImportProjectId] = useState('');
   const [csvText, setCsvText] = useState(
-    'fullName,phone,email,city,sourceCode,priority,unitType,budgetMax\nAmit Kulkarni,9825099887,amit.k@example.com,Surat,WEBSITE,HOT,3BHK,7500000',
+    'fullName,phone,email,city,sourceCode,priority,unitType,budgetMax\nAmit Kulkarni,9825099887,amit.k@example.com,Surat,WEBSITE,INTERESTED,3BHK,7500000',
   );
   const [importSummary, setImportSummary] = useState<any>(null);
 
@@ -84,6 +86,7 @@ function LeadsContent() {
       const qs = new URLSearchParams();
       if (projectId) qs.set('projectId', projectId);
       if (stage) qs.set('stage', stage);
+      if (priorityFilter) qs.set('priority', priorityFilter);
       if (search) qs.set('search', search);
       if (crossSiteOnly) qs.set('crossSiteOnly', 'true');
 
@@ -108,7 +111,7 @@ function LeadsContent() {
     } finally {
       setLoading(false);
     }
-  }, [projectId, stage, search, crossSiteOnly]);
+  }, [projectId, stage, priorityFilter, search, crossSiteOnly]);
 
   useEffect(() => {
     loadData();
@@ -321,6 +324,19 @@ function LeadsContent() {
               ))}
         </select>
 
+        <select
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          className="px-3 py-2 rounded-lg border border-[#E6E2DA] text-sm bg-white"
+        >
+          <option value="">All Interest Statuses</option>
+          {Object.values(LeadPriority).map((p) => (
+            <option key={p} value={p}>
+              {LEAD_PRIORITY_LABELS[p] || p}
+            </option>
+          ))}
+        </select>
+
         <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#E6E2DA] bg-white text-xs font-semibold cursor-pointer">
           <input
             type="checkbox"
@@ -350,7 +366,7 @@ function LeadsContent() {
                 <th className="py-3 px-4">IDs & Customer</th>
                 <th className="py-3 px-4">Project / Site</th>
                 <th className="py-3 px-4">Pipeline Stage</th>
-                <th className="py-3 px-4">Priority & Source</th>
+                <th className="py-3 px-4">Interest &amp; Source</th>
                 <th className="py-3 px-4">Assigned To</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -414,16 +430,16 @@ function LeadsContent() {
                         value={lead.priority}
                         onChange={(e) => handlePriority(lead.id, e.target.value)}
                         className={`px-2 py-0.5 rounded text-[11px] font-semibold border border-[#E6E2DA] ${
-                          lead.priority === 'HOT' || lead.priority === 'URGENT'
-                            ? 'bg-[#FBF2F2] text-[#A02B2D]'
-                            : lead.priority === 'WARM'
+                          lead.priority === LeadPriority.INTERESTED
+                            ? 'bg-[#EEF7F2] text-[#1E6B4B]'
+                            : lead.priority === LeadPriority.CALL_LATER
                             ? 'bg-[#FDF6EA] text-[#9F5D14]'
                             : 'bg-[#F1F0ED] text-[#5B5C60]'
                         }`}
                       >
                         {Object.values(LeadPriority).map((p) => (
                           <option key={p} value={p}>
-                            {p}
+                            {LEAD_PRIORITY_LABELS[p] || p}
                           </option>
                         ))}
                       </select>
@@ -572,7 +588,7 @@ function LeadsContent() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold mb-1">Priority</label>
+                <label className="block text-xs font-semibold mb-1">Lead Status / Interest</label>
                 <select
                   value={form.priority}
                   onChange={(e) => setForm({ ...form, priority: e.target.value })}
@@ -580,7 +596,7 @@ function LeadsContent() {
                 >
                   {Object.values(LeadPriority).map((p) => (
                     <option key={p} value={p}>
-                      {p}
+                      {LEAD_PRIORITY_LABELS[p] || p}
                     </option>
                   ))}
                 </select>
@@ -597,6 +613,10 @@ function LeadsContent() {
                   <option value="2BHK">2BHK</option>
                   <option value="3BHK">3BHK</option>
                   <option value="4BHK">4BHK</option>
+                  <option value="PENTHOUSE">Penthouse</option>
+                  <option value="COMMERCIAL">Commercial</option>
+                  <option value="PLOT">Plot</option>
+                  <option value="INDUSTRIAL">Industrial</option>
                 </select>
               </div>
 

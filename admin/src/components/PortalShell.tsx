@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Building2,
@@ -45,7 +45,7 @@ const NAV_GROUPS = [
     group: 'Sites & Support',
     items: [
       { href: '/projects', label: '15+ Sites & Flats', sub: 'Towers, Units & Pricing', icon: Building2, permission: null },
-      { href: '/construction', label: 'Site Construction', sub: 'Progress & Milestones', icon: HardHat, permission: null },
+      { href: '/construction', label: 'Site Construction', sub: 'Auto Progress & Contractor Desk', icon: HardHat, permission: null, contractorAllowed: true },
       { href: '/support', label: 'Customer Support', sub: 'Complaints & Tickets', icon: LifeBuoy, permission: null },
       { href: '/reports', label: 'Reports & Print', sub: 'Summary & CSV Export', icon: FileBarChart2, permission: null },
     ],
@@ -62,13 +62,27 @@ const NAV_GROUPS = [
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const { user, logout, hasPermission } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const isContractor = user?.roleCode === 'CONTRACTOR';
+
+  useEffect(() => {
+    if (isContractor && !pathname.startsWith('/construction')) {
+      router.replace('/construction');
+    }
+  }, [isContractor, pathname, router]);
 
   if (!user) return null;
 
-  const allItems = NAV_GROUPS.flatMap((g) => g.items).filter(
-    (item) => !item.permission || hasPermission(item.permission),
-  );
+  const isItemVisible = (item: any) => {
+    if (isContractor) {
+      return Boolean(item.contractorAllowed);
+    }
+    return !item.permission || hasPermission(item.permission);
+  };
+
+  const allItems = NAV_GROUPS.flatMap((g) => g.items).filter(isItemVisible);
   const currentNav = allItems.find(
     (item) => pathname === item.href || pathname.startsWith(item.href + '/'),
   );
@@ -77,7 +91,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     <div className="flex flex-col h-full bg-white border-r border-[#E6E2DA] text-[#1D1E22]">
       {/* Exact Vector Shyam Group Logo */}
       <div className="px-5 py-4 border-b border-[#E6E2DA] flex items-center justify-center shrink-0">
-        <Link href="/dashboard" className="block" onClick={() => setMobileOpen(false)}>
+        <Link
+          href={isContractor ? '/construction' : '/dashboard'}
+          className="block"
+          onClick={() => setMobileOpen(false)}
+        >
           <img
             src="/brand/shyam-logo-compact.svg"
             alt="Shyam Group"
@@ -88,9 +106,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
       <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
         {NAV_GROUPS.map((grp) => {
-          const visible = grp.items.filter(
-            (item) => !item.permission || hasPermission(item.permission),
-          );
+          const visible = grp.items.filter(isItemVisible);
           if (visible.length === 0) return null;
           return (
             <div key={grp.group} className="space-y-1">
@@ -180,7 +196,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
         {/* Clean Top Context Strip */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E6E2DA] px-4 md:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -208,17 +224,19 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F6F2] border border-[#E6E2DA] text-xs font-medium text-[#4B4B4D]">
-              <span className="w-2 h-2 rounded-full bg-[#1E6B4B]" />
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F6F2] border border-[#E6E2DA] text-xs font-medium text-[#4B4B4D] whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-[#1E6B4B] shrink-0" />
               {user.roleName}
             </span>
-            <Link
-              href="/employee-panel"
-              className="px-3.5 py-2 rounded-lg bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-semibold text-[#A02B2D] hover:bg-[#A02B2D] hover:text-white transition"
-            >
-              My Desk
-            </Link>
+            {!isContractor && (
+              <Link
+                href="/employee-panel"
+                className="px-3.5 py-2 rounded-lg bg-[#FBF2F2] border border-[#E8C5C6] text-xs font-semibold text-[#A02B2D] hover:bg-[#A02B2D] hover:text-white transition whitespace-nowrap"
+              >
+                My Desk
+              </Link>
+            )}
           </div>
         </header>
 
@@ -234,52 +252,74 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Senior-Friendly Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E6E2DA] grid grid-cols-5 h-16">
-        <Link
-          href="/dashboard"
-          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-            pathname === '/dashboard' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
-          }`}
-        >
-          <LayoutDashboard className="w-5 h-5" />
-          <span>Home</span>
-        </Link>
-        <Link
-          href="/crm/leads"
-          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-            pathname.startsWith('/crm/leads') ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
-          }`}
-        >
-          <Users className="w-5 h-5" />
-          <span>Leads</span>
-        </Link>
-        <Link
-          href="/bookings"
-          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-            pathname === '/bookings' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
-          }`}
-        >
-          <Receipt className="w-5 h-5" />
-          <span>Bookings</span>
-        </Link>
-        <Link
-          href="/employee-panel"
-          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-            pathname === '/employee-panel' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
-          }`}
-        >
-          <Briefcase className="w-5 h-5" />
-          <span>My Desk</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className="flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-[#6E6F73]"
-        >
-          <Menu className="w-5 h-5" />
-          <span>More</span>
-        </button>
-      </nav>
+      {isContractor ? (
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E6E2DA] grid grid-cols-2 h-16 px-2">
+          <Link
+            href="/construction"
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold ${
+              pathname.startsWith('/construction') ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+            }`}
+          >
+            <HardHat className="w-5 h-5" />
+            <span>Site Construction</span>
+          </Link>
+          <button
+            type="button"
+            onClick={logout}
+            className="flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold text-[#6E6F73]"
+          >
+            <LogOut className="w-5 h-5" />
+            <span>Sign Out</span>
+          </button>
+        </nav>
+      ) : (
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E6E2DA] grid grid-cols-5 h-16 px-1">
+          <Link
+            href="/dashboard"
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold ${
+              pathname === '/dashboard' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" />
+            <span>Home</span>
+          </Link>
+          <Link
+            href="/crm/leads"
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold ${
+              pathname.startsWith('/crm/leads') ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+            <span>Leads</span>
+          </Link>
+          <Link
+            href="/bookings"
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold ${
+              pathname === '/bookings' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+            }`}
+          >
+            <Receipt className="w-5 h-5" />
+            <span>Bookings</span>
+          </Link>
+          <Link
+            href="/employee-panel"
+            className={`flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold ${
+              pathname === '/employee-panel' ? 'text-[#A02B2D]' : 'text-[#6E6F73]'
+            }`}
+          >
+            <Briefcase className="w-5 h-5" />
+            <span>My Desk</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 text-[11px] leading-none font-semibold text-[#6E6F73]"
+          >
+            <Menu className="w-5 h-5" />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

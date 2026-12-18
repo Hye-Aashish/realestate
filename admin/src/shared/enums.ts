@@ -7,6 +7,7 @@ export enum RoleCode {
   SITE_MANAGER = 'SITE_MANAGER',
   TEAM_LEADER = 'TEAM_LEADER',
   SALES_EXECUTIVE = 'SALES_EXECUTIVE',
+  CONTRACTOR = 'CONTRACTOR',
 }
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
@@ -15,6 +16,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   [RoleCode.SITE_MANAGER]: 'Site Manager',
   [RoleCode.TEAM_LEADER]: 'Team Leader',
   [RoleCode.SALES_EXECUTIVE]: 'Sales Executive',
+  [RoleCode.CONTRACTOR]: 'Builder / Contractor',
 };
 
 export enum PermissionCode {
@@ -30,6 +32,8 @@ export enum PermissionCode {
   EMPLOYEES_MANAGE = 'employees.manage',
   ATTENDANCE_APPROVE = 'attendance.approve',
   TARGETS_MANAGE = 'targets.manage',
+  CONSTRUCTION_MANAGE = 'construction.manage',
+  CONSTRUCTION_UPDATE = 'construction.update',
   SECURITY_LOGS_VIEW = 'security.logs_view',
   ROLES_MANAGE = 'roles.manage',
 }
@@ -79,17 +83,39 @@ export const PIPELINE_STAGE_LABELS: Record<PipelineStage, string> = {
 };
 
 export enum LeadPriority {
-  HOT = 'HOT',
-  WARM = 'WARM',
-  COLD = 'COLD',
-  URGENT = 'URGENT',
+  INTERESTED = 'INTERESTED',
+  CALL_LATER = 'CALL_LATER',
+  NOT_INTERESTED = 'NOT_INTERESTED',
 }
+
+export const LEAD_PRIORITY_LABELS: Record<string, string> = {
+  [LeadPriority.INTERESTED]: 'Interested',
+  [LeadPriority.CALL_LATER]: 'Call Later',
+  [LeadPriority.NOT_INTERESTED]: 'Not Interested',
+};
 
 export enum LeadStatus {
   ACTIVE = 'ACTIVE',
   WON = 'WON',
   LOST = 'LOST',
 }
+
+export enum PropertyType {
+  RESIDENTIAL = 'RESIDENTIAL',
+  COMMERCIAL = 'COMMERCIAL',
+  MIXED = 'MIXED',
+  PLOT = 'PLOT',
+  INDUSTRIAL = 'INDUSTRIAL',
+}
+
+export const PROPERTY_TYPE_LABELS: Record<string, string> = {
+  [PropertyType.RESIDENTIAL]: 'Residential',
+  [PropertyType.COMMERCIAL]: 'Commercial',
+  [PropertyType.MIXED]: 'Mixed Use',
+  [PropertyType.PLOT]: 'Plot',
+  [PropertyType.INDUSTRIAL]: 'Industrial',
+  PLOTTED: 'Plot',
+};
 
 export enum UnitType {
   ONE_BHK = '1BHK',
@@ -99,13 +125,18 @@ export enum UnitType {
   PENTHOUSE = 'PENTHOUSE',
   COMMERCIAL = 'COMMERCIAL',
   PLOT = 'PLOT',
+  INDUSTRIAL = 'INDUSTRIAL',
 }
 
 export enum UnitStatus {
   AVAILABLE = 'AVAILABLE',
-  RESERVED = 'RESERVED',
   BOOKED = 'BOOKED',
   SOLD = 'SOLD',
+}
+
+export enum TaxMode {
+  INCLUDED = 'INCLUDED',
+  EXCLUDED = 'EXCLUDED',
 }
 
 export enum InteractionChannel {

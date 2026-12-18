@@ -72,6 +72,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
     if (res.user.roleCode === 'SALES_EXECUTIVE') {
       router.push('/employee-panel');
+    } else if (res.user.roleCode === 'CONTRACTOR') {
+      router.push('/construction');
     } else {
       router.push('/dashboard');
     }

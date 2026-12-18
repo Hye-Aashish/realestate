@@ -11,6 +11,10 @@ export const PERMISSIONS_KEY = 'permissions';
 export const RequirePermissions = (...permissions: PermissionCode[]) =>
   SetMetadata(PERMISSIONS_KEY, permissions);
 
+export const PERMISSIONS_ANY_KEY = 'permissions_any';
+export const RequireAnyPermission = (...permissions: PermissionCode[]) =>
+  SetMetadata(PERMISSIONS_ANY_KEY, permissions);
+
 export interface AuthenticatedUser {
   userId: string;
   email: string;

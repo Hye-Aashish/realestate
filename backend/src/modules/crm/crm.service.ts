@@ -524,7 +524,7 @@ export class CrmService {
       createdById: isValidObjectId(user.userId) ? toObjectId(user.userId) : null,
       stage: initialStageCode,
       status: LeadStatus.ACTIVE,
-      priority: dto.priority || LeadPriority.WARM,
+      priority: this.normalizePriority(dto.priority),
       budgetMin: dto.budgetMin,
       budgetMax: dto.budgetMax,
       preferredUnitType: dto.preferredUnitType,
@@ -754,6 +754,20 @@ export class CrmService {
     return normalizeDoc(updated);
   }
 
+  private normalizePriority(raw?: string): LeadPriority {
+    const val = (raw || '').trim().toUpperCase();
+    if (val === 'INTERESTED' || val === 'HOT' || val === 'URGENT') {
+      return LeadPriority.INTERESTED;
+    }
+    if (val === 'CALL_LATER' || val === 'WARM') {
+      return LeadPriority.CALL_LATER;
+    }
+    if (val === 'NOT_INTERESTED' || val === 'COLD') {
+      return LeadPriority.NOT_INTERESTED;
+    }
+    return LeadPriority.INTERESTED;
+  }
+
   async updatePriority(user: AuthenticatedUser, leadId: string, priority: string) {
     if (!isValidObjectId(leadId)) throw new NotFoundException('Lead not found');
     const lead = await this.leadModel.findById(leadId).lean();
@@ -832,7 +846,7 @@ export class CrmService {
           city: r.city || r.City || undefined,
           projectId,
           sourceCode: r.sourceCode || 'CSV_IMPORT',
-          priority: r.priority || LeadPriority.WARM,
+          priority: this.normalizePriority(r.priority),
           budgetMin: r.budgetMin ? Number(r.budgetMin) : undefined,
           budgetMax: r.budgetMax ? Number(r.budgetMax) : undefined,
           preferredUnitType: r.unitType || r.configuration || undefined,

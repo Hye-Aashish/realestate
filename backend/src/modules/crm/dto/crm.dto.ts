@@ -91,3 +91,16 @@ export class CreateInteractionDto {
   @IsNumber()
   durationSeconds?: number;
 }
+
+export class ImportLeadsCsvDto {
+  @IsString()
+  projectId!: string;
+
+  @IsString()
+  csvText!: string;
+}
+
+export class UpdateLeadPriorityDto {
+  @IsString()
+  priority!: string;
+}

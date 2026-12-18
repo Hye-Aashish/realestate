@@ -65,7 +65,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const { accessToken } = getStoredTokens();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string> | undefined),
   };
 
@@ -102,4 +102,24 @@ export async function apiFetch<T>(
   }
 
   return res.json();
+}
+
+export async function apiDownloadBlob(path: string, retryOnAuth = true): Promise<Blob> {
+  const { accessToken } = getStoredTokens();
+  const headers: Record<string, string> = {};
+  if (accessToken) {
+    headers['Authorization'] = `Bearer ${accessToken}`;
+  }
+
+  const res = await fetch(`${getApiBase()}${path}`, { headers });
+  if (res.status === 401 && retryOnAuth) {
+    const newAccess = await tryRefreshToken();
+    if (newAccess) {
+      return apiDownloadBlob(path, false);
+    }
+  }
+  if (!res.ok) {
+    throw new ApiError(`Download failed (${res.status})`, res.status);
+  }
+  return res.blob();
 }

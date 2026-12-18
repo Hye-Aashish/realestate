@@ -1,6 +1,19 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedUser, CurrentUser } from '../../common/decorators/auth.decorators';
+import { PermissionCode } from '../../shared';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../../common/decorators/auth.decorators';
+import {
+  CreateConstructionMilestoneDto,
+  CreateConstructionUpdateDto,
+  CreateTicketDto,
+  UpdateConstructionMilestoneDto,
+  UpdateTicketDto,
+} from './dto/operations.dto';
 import { OperationsService } from './operations.service';
 
 @ApiTags('Dashboards, Reports, Segments, Support & Construction')
@@ -9,11 +22,25 @@ import { OperationsService } from './operations.service';
 export class OperationsController {
   constructor(private readonly service: OperationsService) {}
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.PROJECTS_MANAGE,
+    PermissionCode.UNITS_MANAGE,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Get('dashboards')
   getDashboards(@CurrentUser() user: AuthenticatedUser) {
     return this.service.getDashboards(user);
   }
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Get('segments')
   getSegment(
     @CurrentUser() user: AuthenticatedUser,
@@ -42,11 +69,27 @@ export class OperationsController {
     });
   }
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.PROJECTS_MANAGE,
+    PermissionCode.UNITS_MANAGE,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Get('reports')
   getReports(@CurrentUser() user: AuthenticatedUser, @Query('projectId') projectId?: string) {
     return this.service.getReports(user, projectId);
   }
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.PROJECTS_MANAGE,
+    PermissionCode.UNITS_MANAGE,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Get('tickets')
   listTickets(
     @CurrentUser() user: AuthenticatedUser,
@@ -56,29 +99,32 @@ export class OperationsController {
     return this.service.listTickets(user, projectId, status);
   }
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.PROJECTS_MANAGE,
+    PermissionCode.UNITS_MANAGE,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Post('tickets')
-  createTicket(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      customerId: string;
-      projectId: string;
-      category: string;
-      subject: string;
-      description: string;
-      priority?: string;
-      assignedToId?: string;
-    },
-  ) {
+  createTicket(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateTicketDto) {
     return this.service.createTicket(user, body);
   }
 
+  @RequireAnyPermission(
+    PermissionCode.LEADS_VIEW_ASSIGNED_SITES,
+    PermissionCode.LEADS_VIEW_ALL_SITES,
+    PermissionCode.PROJECTS_VIEW_ALL,
+    PermissionCode.PROJECTS_MANAGE,
+    PermissionCode.UNITS_MANAGE,
+    PermissionCode.CROSS_SITE_VIEW,
+  )
   @Patch('tickets/:id')
   updateTicket(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body()
-    body: { status?: string; resolutionNote?: string; csatRating?: number; assignedToId?: string },
+    @Body() body: UpdateTicketDto,
   ) {
     return this.service.updateTicket(user, id, body);
   }
@@ -89,19 +135,39 @@ export class OperationsController {
   }
 
   @Post('construction')
+  @RequirePermissions(PermissionCode.CONSTRUCTION_UPDATE)
   createConstruction(
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      projectId: string;
-      towerId?: string;
-      milestoneTitle: string;
-      floorRange?: string;
-      progressPercent: number;
-      expectedCompletion?: string;
-      summary: string;
-    },
+    @Body() body: CreateConstructionUpdateDto,
   ) {
     return this.service.createConstructionUpdate(user, body);
+  }
+
+  @Post('construction/milestones')
+  @RequirePermissions(PermissionCode.CONSTRUCTION_MANAGE)
+  createConstructionMilestone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CreateConstructionMilestoneDto,
+  ) {
+    return this.service.createConstructionMilestone(user, body);
+  }
+
+  @Patch('construction/milestones/:id')
+  @RequirePermissions(PermissionCode.CONSTRUCTION_UPDATE)
+  updateConstructionMilestone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: UpdateConstructionMilestoneDto,
+  ) {
+    return this.service.updateConstructionMilestone(user, id, body);
+  }
+
+  @Delete('construction/milestones/:id')
+  @RequirePermissions(PermissionCode.CONSTRUCTION_MANAGE)
+  deleteConstructionMilestone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.service.deleteConstructionMilestone(user, id);
   }
 }
